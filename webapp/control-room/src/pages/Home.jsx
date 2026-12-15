@@ -52,6 +52,22 @@ export default function Home({ me, overview, audit, crew, go }) {
         </div>
       </section>
 
+      <div className="section-title">
+        <h3>Your AI crew</h3>
+        <a className="link-button" href="#/agents">Chat with the crew <Icon name="arrow" size={14} /></a>
+      </div>
+      <section className="crew-strip" aria-label="Your AI crew">
+        {[{ id: 'manager', name: 'Manager', job: 'Coordinates the crew' }, ...CREW].map((member) => (
+          <a key={member.id} className="crew-card" href={`#/agents?${member.id}`}
+            title={`Chat with ${member.name}`}>
+            <Avatar text={member.name} tone={member.id === 'manager' ? 'navy' : 'blue'} />
+            <strong>{member.name}</strong>
+            <small className="muted">{member.job}</small>
+            <span className="state-dot">● Ready</span>
+          </a>
+        ))}
+      </section>
+
       <section className="tiles" aria-label="Key numbers">
         {tiles.map((tile) => (
           <button key={tile.label} className="tile" onClick={() => go(tile.page)}>
@@ -102,25 +118,7 @@ export default function Home({ me, overview, audit, crew, go }) {
         </section>
       </div>
 
-      <div className="grid-2">
-        <section className="card">
-          <div className="card-head">
-            <h3>Your crew</h3>
-            <a className="link-button" href="#/agents">Chat <Icon name="arrow" size={14} /></a>
-          </div>
-          <div className="crew-mini">
-            {[{ id: 'manager', name: 'Manager', job: 'Coordinates the crew' }, ...CREW].map((member) => (
-              <a key={member.id} className="crew-chip" href={`#/agents?${member.id}`}>
-                <Avatar text={member.name} tone={member.id === 'manager' ? 'navy' : 'blue'} size="sm" />
-                <span>
-                  <strong>{member.name}</strong>
-                  <small className="muted">{member.job}</small>
-                </span>
-              </a>
-            ))}
-          </div>
-        </section>
-
+      <div>
         <section className="card">
           <div className="card-head">
             <h3>Recent activity</h3>
