@@ -36,50 +36,83 @@ from scm.db import connect, init_db  # noqa: E402
 from scm.seed import seed  # noqa: E402
 from tools.scm_access import current_date  # noqa: E402
 
-from . import auth  # noqa: E402
+from . import accounts, auth  # noqa: E402
 from .practice import PRACTICE_TEAM, practice_recommend, practice_route  # noqa: E402
 
 app = FastAPI(title="Agentic Supply Chain Crew")
 SCREEN = Path(__file__).resolve().parents[1] / "control-room" / "dist"
-OPEN_PATHS = {"/api/login", "/api/me", "/api/config"}
+OPEN_PATHS = {"/api/login", "/api/signup", "/api/me", "/api/config"}
+
+
+def current_account(request: Request) -> dict | None:
+    email = auth.read_session(request.cookies.get(auth.COOKIE))
+    return accounts.find(email) if email else None
+
+
+def signed_in_name(request: Request) -> str | None:
+    account = current_account(request)
+    return account["name"] if account else None
 
 
 @app.middleware("http")
 async def require_sign_in(request: Request, call_next):
-    """Online, every /api address except sign-in needs a valid session cookie."""
+    """Every /api address except signing in and up needs a signed-in account."""
     path = request.url.path
     if auth.sign_in_required() and path.startswith("/api/") and path not in OPEN_PATHS:
-        if auth.read_session(request.cookies.get(auth.COOKIE)) is None:
+        if current_account(request) is None:
             return JSONResponse({"detail": "Please sign in."}, status_code=401)
     return await call_next(request)
 
 
-def signed_in_name(request: Request) -> str | None:
-    return auth.read_session(request.cookies.get(auth.COOKIE))
+class SignUp(BaseModel):
+    name: str
+    email: str
+    password: str
 
 
 class SignIn(BaseModel):
-    name: str
-    code: str
+    email: str
+    password: str
+
+
+def _client(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def _start_session(response: Response, account: dict) -> dict:
+    response.set_cookie(
+        auth.COOKIE, auth.make_session(account["email"]), max_age=auth.SESSION_SECONDS,
+        httponly=True, samesite="lax", secure=os.getenv("SCM_COOKIE_SECURE") == "1",
+    )
+    return {"name": account["name"], "email": account["email"], "role": account["role"]}
+
+
+@app.post("/api/signup")
+def signup(details: SignUp, request: Request, response: Response) -> dict:
+    client = _client(request)
+    if auth.locked_out(client):
+        raise HTTPException(429, "Too many attempts. Wait 15 minutes and try again.")
+    try:
+        account = accounts.create_account(details.name, details.email, details.password)
+    except accounts.AccountError as exc:
+        auth.record_failure(client)
+        raise HTTPException(400, str(exc)) from exc
+    return _start_session(response, account)
 
 
 @app.post("/api/login")
 def login(details: SignIn, request: Request, response: Response) -> dict:
-    if not auth.sign_in_required():
-        return {"name": None, "sign_in_required": False}
-    client = request.client.host if request.client else "unknown"
+    client = _client(request)
     if auth.locked_out(client):
-        raise HTTPException(429, "Too many wrong codes. Wait 15 minutes and try again.")
-    name = auth.clean_name(details.name)
-    if name is None:
-        raise HTTPException(400, "Enter your name (2 to 60 characters).")
-    if not auth.check_code(client, details.code):
-        raise HTTPException(401, "That access code isn't right.")
-    response.set_cookie(
-        auth.COOKIE, auth.make_session(name), max_age=auth.SESSION_SECONDS, httponly=True,
-        samesite="lax", secure=os.getenv("SCM_COOKIE_SECURE") == "1",
-    )
-    return {"name": name, "sign_in_required": True}
+        raise HTTPException(429, "Too many attempts. Wait 15 minutes and try again.")
+    account = accounts.sign_in(details.email, details.password)
+    if account is None:
+        auth.record_failure(client)
+        # The same message for a wrong email and a wrong password, so it can't be used to
+        # find out who has an account.
+        raise HTTPException(401, "That email and password don't match an account.")
+    auth.clear_failures(client)
+    return _start_session(response, account)
 
 
 @app.post("/api/logout")
@@ -90,7 +123,10 @@ def logout(response: Response) -> dict:
 
 @app.get("/api/me")
 def me(request: Request) -> dict:
-    return {"sign_in_required": auth.sign_in_required(), "name": signed_in_name(request)}
+    account = current_account(request)
+    return {"sign_in_required": auth.sign_in_required(),
+            "name": account["name"] if account else None,
+            "email": account["email"] if account else None}
 
 
 def live_runs_per_day() -> int:

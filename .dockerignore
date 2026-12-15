@@ -20,3 +20,4 @@ webapp/control-room/dist
 data/scm.db*
 data/crew_checkpoints.db*
 scm_eval/results
+data/accounts.db*

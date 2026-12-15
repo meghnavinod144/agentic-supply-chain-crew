@@ -3,7 +3,7 @@
 #
 # Settings to give the hosting service as hidden secrets, never in this file:
 #   GOOGLE_API_KEY            for Live AI
-#   SCM_ACCESS_CODE           the code visitors sign in with
+#   SCM_ACCOUNTS_DB           optional: /mnt/accounts/accounts.db on a mounted file share
 #   SCM_SESSION_SECRET        a long random value that signs sign-in cookies
 # And as normal settings:
 #   SCM_MAX_LIVE_RUNS_PER_DAY e.g. 5, to protect the free AI quota

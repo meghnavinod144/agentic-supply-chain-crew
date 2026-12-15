@@ -1,7 +1,7 @@
 # Putting the crew online with Azure Container Apps
 
-The goal is one https link that colleagues open in any browser, sign in to with their name
-and your access code, and use. It should cost close to nothing, and it shouldn't be able to
+The goal is one https link that colleagues open in any browser, create an account on (name,
+email and password), and use. It should cost close to nothing, and it shouldn't be able to
 run up a surprise bill.
 
 Azure's screens change over time, so a button may be named slightly differently from what's
@@ -14,7 +14,7 @@ flowchart LR
     push[You push to GitHub] --> build[GitHub Actions builds the container<br/>free]
     build --> ghcr[(GitHub Packages<br/>ghcr.io, free)]
     ghcr --> aca[Azure Container Apps<br/>scale to zero]
-    visitor([Colleague's browser]) -->|https link + access code| aca
+    visitor([Colleague's browser]) -->|https link + account sign-in| aca
     aca -->|Live AI| gemini[(Gemini free tier)]
 ```
 
@@ -80,7 +80,6 @@ In the Container App, open **Secrets** and add:
 | Secret name | Value |
 |---|---|
 | `google-api-key` | Your Gemini key |
-| `access-code` | The code you'll give colleagues. Use three or four random words and a number |
 | `session-secret` | A long random value. You can make one in Terminal with `openssl rand -hex 32` |
 
 Then add these **environment variables** to the container:
@@ -88,16 +87,31 @@ Then add these **environment variables** to the container:
 | Name | Value |
 |---|---|
 | `GOOGLE_API_KEY` | Reference to the secret `google-api-key` |
-| `SCM_ACCESS_CODE` | Reference to the secret `access-code` |
 | `SCM_SESSION_SECRET` | Reference to the secret `session-secret` |
 | `SCM_MAX_LIVE_RUNS_PER_DAY` | `5` |
 | `SCM_COOKIE_SECURE` | `1` |
 
-### 5. Open the link
+### 5. Keep accounts across restarts (recommended)
+Accounts are stored in a small database file. Inside the container, that file is wiped each
+time the app restarts or scales to zero, so everyone would have to create their account again.
+To keep accounts:
+1. Create a **Storage account** in `agentic-crew-rg` with **Azure Files**, and a file share
+   called `accounts`. A few MB of storage costs very little, but check the price shown.
+2. In the Container Apps environment, add the file share as **Azure Files storage**.
+3. In the Container App, add a **volume** from that storage, mounted at `/mnt/accounts`.
+4. Add the environment variable `SCM_ACCOUNTS_DB` = `/mnt/accounts/accounts.db`.
+
+The sample factory still resets on restart, which is what a demo wants.
+
+**Sign-up is open:** anyone with the link can create an account. The protections are the
+daily Live AI cap, sign-in lockout after repeated failures, and the fact that only sample data
+exists. Create your own account first, because the first account becomes the owner.
+
+### 6. Open the link
 The Container App's overview shows an **Application URL**, starting with `https://`.
 That's the link for your colleagues. The first visit after a quiet spell can take a little
 while, because the app is waking up.
 
-### 6. Turning it off
+### 7. Turning it off
 To stop all costs between interviews, set maximum replicas to 0, or delete the resource
 group. Deleting can't be undone, but the container is safe on GitHub.

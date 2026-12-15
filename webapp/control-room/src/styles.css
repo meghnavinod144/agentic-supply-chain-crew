@@ -137,6 +137,29 @@ table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }
 th { color: var(--muted); font-weight: 600; }
 
-.signin { display: flex; justify-content: center; padding-top: 10vh; }
-.signin form { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 8px; }
-button.link { border: 0; background: none; color: var(--accent); padding: 0; text-decoration: underline; }
+button.link { border: 0; background: none; color: var(--accent); padding: 0; text-decoration: underline; cursor: pointer; }
+
+.auth { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+@media (max-width: 860px) { .auth { grid-template-columns: minmax(0, 1fr); } }
+.auth-brand { background: #0f2a4a; color: #f2f6fb; padding: 64px 56px; display: flex; flex-direction: column; justify-content: center; gap: 18px; }
+@media (max-width: 860px) { .auth-brand { padding: 32px 20px; } }
+.auth-brand h1 { font-size: 30px; color: #ffffff; }
+.auth-brand .lead { font-size: 17px; color: #c9d8ea; max-width: 460px; }
+.auth-brand ul { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 14px; max-width: 460px; }
+.auth-brand li { display: flex; flex-direction: column; gap: 2px; padding-left: 14px; border-left: 3px solid #4c8dff; }
+.auth-brand li span { color: #c9d8ea; font-size: 14px; }
+.auth-brand .fine-print { color: #9fb4cc; }
+.logo { width: 44px; height: 44px; border-radius: 12px; background: #4c8dff; color: #ffffff; display: grid; place-items: center; font-size: 22px; }
+
+.auth-form { align-self: center; justify-self: center; width: 100%; max-width: 400px; padding: 32px 20px; display: flex; flex-direction: column; gap: 12px; }
+.auth-form h2 { font-size: 24px; margin: 8px 0 0; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px; }
+.tab { border: 0; border-radius: 8px; background: none; }
+.tab.on { background: var(--info-bg); color: var(--accent); font-weight: 600; }
+.field { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 14px; }
+.field input { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 8px; padding: 10px 12px; font-weight: 400; }
+.password { position: relative; display: flex; }
+.password input { flex: 1; padding-right: 64px; }
+.password .link { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 13px; }
+button.wide { width: 100%; padding: 11px; font-weight: 600; }
+.center { text-align: center; }

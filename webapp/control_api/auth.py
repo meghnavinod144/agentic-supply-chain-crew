@@ -1,15 +1,12 @@
-"""Sign-in for the online version: a person's name plus a shared access code.
+"""Sessions and sign-in protection.
 
-How it works:
-1. You choose an access code and store it as a hidden setting, SCM_ACCESS_CODE, on the
-   hosting service. It is never in the code or on GitHub.
-2. A visitor enters their name and the code. The server compares the code safely.
-3. If it matches, the server gives the browser a signed "session" cookie. The signature
-   means the cookie can't be edited, for example to change the name, without the server
-   noticing.
-4. Too many wrong codes from one address, and that address waits before trying again.
+After someone signs in, the server gives the browser a signed "session" cookie holding
+their email and an expiry time. The signature (HMAC-SHA256 with a secret key) means the
+cookie can't be edited, for example to become someone else, without the server noticing.
 
-On your own laptop, with no SCM_ACCESS_CODE set, there's no sign-in at all.
+Too many failed sign-ins from one address, and that address waits before trying again.
+
+Sign-in is on by default. SCM_REQUIRE_LOGIN=0 switches it off, which the tests use.
 """
 from __future__ import annotations
 
@@ -22,7 +19,7 @@ import time
 
 COOKIE = "scm_session"
 SESSION_SECONDS = 8 * 60 * 60
-MAX_FAILURES = 5
+MAX_FAILURES = 8
 LOCKOUT_SECONDS = 15 * 60
 
 # If no secret is set, a random one is made. Sessions then end when the server restarts.
@@ -30,23 +27,12 @@ _fallback_secret = secrets.token_hex(32)
 _failures: dict[str, list[float]] = {}
 
 
-def access_code() -> str:
-    return os.getenv("SCM_ACCESS_CODE", "")
-
-
 def sign_in_required() -> bool:
-    return bool(access_code())
+    return os.getenv("SCM_REQUIRE_LOGIN", "1") != "0"
 
 
 def _secret() -> bytes:
     return (os.getenv("SCM_SESSION_SECRET") or _fallback_secret).encode()
-
-
-def clean_name(name: str) -> str | None:
-    cleaned = " ".join(str(name or "").split())
-    if not 2 <= len(cleaned) <= 60 or not cleaned.isprintable():
-        return None
-    return cleaned
 
 
 def locked_out(client: str, now: float | None = None) -> bool:
@@ -56,25 +42,23 @@ def locked_out(client: str, now: float | None = None) -> bool:
     return len(recent) >= MAX_FAILURES
 
 
-def check_code(client: str, code: str, now: float | None = None) -> bool:
-    """Compare the code in constant time, so timing can't reveal how much was right."""
-    ok = hmac.compare_digest(str(code or "").encode(), access_code().encode())
-    if ok:
-        _failures.pop(client, None)
-    else:
-        _failures.setdefault(client, []).append(now or time.time())
-    return ok
+def record_failure(client: str, now: float | None = None) -> None:
+    _failures.setdefault(client, []).append(now or time.time())
 
 
-def make_session(name: str, now: float | None = None) -> str:
+def clear_failures(client: str) -> None:
+    _failures.pop(client, None)
+
+
+def make_session(email: str, now: float | None = None) -> str:
     expires = int((now or time.time()) + SESSION_SECONDS)
-    body = base64.urlsafe_b64encode(f"{name}|{expires}".encode()).decode()
+    body = base64.urlsafe_b64encode(f"{email}|{expires}".encode()).decode()
     signature = hmac.new(_secret(), body.encode(), hashlib.sha256).hexdigest()
     return f"{body}.{signature}"
 
 
 def read_session(token: str | None, now: float | None = None) -> str | None:
-    """Return the signed-in name, or None if the cookie is missing, edited or expired."""
+    """Return the signed-in email, or None if the cookie is missing, edited or expired."""
     if not token or "." not in token:
         return None
     body, signature = token.rsplit(".", 1)
@@ -82,9 +66,9 @@ def read_session(token: str | None, now: float | None = None) -> str | None:
     if not hmac.compare_digest(signature, expected):
         return None
     try:
-        name, expires = base64.urlsafe_b64decode(body.encode()).decode().rsplit("|", 1)
+        email, expires = base64.urlsafe_b64decode(body.encode()).decode().rsplit("|", 1)
+        if int(expires) < (now or time.time()):
+            return None
     except (ValueError, UnicodeDecodeError):
         return None
-    if int(expires) < (now or time.time()):
-        return None
-    return name
+    return email

@@ -44,3 +44,6 @@ webapp/control-room/dist/
 
 # installed JavaScript packages, rebuilt with npm install
 node_modules/
+
+# user accounts (personal data, never commit)
+data/accounts.db*

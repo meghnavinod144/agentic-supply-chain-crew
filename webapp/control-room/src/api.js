@@ -18,8 +18,10 @@ async function request(path, options = {}) {
 export const api = {
   config: () => request('/api/config'),
   me: () => request('/api/me'),
-  login: (name, code) =>
-    request('/api/login', { method: 'POST', body: JSON.stringify({ name, code }) }),
+  login: (email, password) =>
+    request('/api/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  signup: (name, email, password) =>
+    request('/api/signup', { method: 'POST', body: JSON.stringify({ name, email, password }) }),
   logout: () => request('/api/logout', { method: 'POST' }),
   overview: () => request('/api/overview'),
   audit: () => request('/api/audit'),

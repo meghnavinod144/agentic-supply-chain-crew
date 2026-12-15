@@ -13,6 +13,8 @@ from scm.seed import seed
 def client(tmp_path, monkeypatch):
     database = tmp_path / "factory.db"
     monkeypatch.setenv("SCM_DB_PATH", str(database))
+    monkeypatch.setenv("SCM_REQUIRE_LOGIN", "0")  # sign-in has its own tests
+    monkeypatch.setenv("SCM_ACCOUNTS_DB", str(tmp_path / "accounts.db"))
     monkeypatch.delenv("SCM_TODAY", raising=False)
     monkeypatch.setattr(crew_graph, "DEFAULT_CHECKPOINTS", tmp_path / "runs.db")
     conn = connect(str(database))
