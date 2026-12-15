@@ -184,6 +184,133 @@ def _db():
     return conn
 
 
+AGENT_CARDS = [
+    {"id": "manager", "name": "Manager", "job": "Sees the whole picture and coordinates the crew",
+     "examples": ["What needs my attention today?", "Summarise the open supply problem"]},
+    {"id": "supplier", "name": "Supplier", "job": "Late orders, suppliers, prices and lead times",
+     "examples": ["Which supplier orders are late?", "Who can deliver steel fastest?"]},
+    {"id": "inventory", "name": "Inventory", "job": "Stock in every warehouse, expiry and waste",
+     "examples": ["How much steel is in each warehouse?", "What stock expires soon?"]},
+    {"id": "production", "name": "Production", "job": "Schedule, machines and finish dates",
+     "examples": ["Which machines are down?", "When will MO-501 finish?"]},
+    {"id": "logistics", "name": "Logistics", "job": "Customer deliveries and shipments",
+     "examples": ["Which shipments are delayed?", "Which customer orders are at risk?"]},
+    {"id": "quality", "name": "Quality", "job": "Inspections, rejects and supplier quality",
+     "examples": ["How many products passed the quality check?", "Any repeated defects?"]},
+    {"id": "risk", "name": "Risk", "job": "Risks of each recovery option",
+     "examples": ["How many options are at risk?", "How reliable is Acme Steel?"]},
+]
+ATTACHMENT_TYPES = (".csv", ".txt", ".json", ".md", ".tsv")
+MAX_ATTACHMENT_CHARS = 200_000
+
+
+class Attachment(BaseModel):
+    name: str
+    text: str
+
+
+class ChatTurn(BaseModel):
+    role: str
+    text: str
+
+
+class ChatRequest(BaseModel):
+    message: str
+    mode: str = "practice"
+    history: list[ChatTurn] = []
+    attachment: Attachment | None = None
+
+
+def live_chats_per_day() -> int:
+    try:
+        return max(0, int(os.getenv("SCM_MAX_LIVE_CHATS_PER_DAY", "0")))
+    except ValueError:
+        return 0
+
+
+_live_chats: dict[str, int] = {}
+
+
+@app.get("/api/agents")
+def agent_cards() -> list[dict]:
+    return AGENT_CARDS
+
+
+@app.post("/api/agents/{member}/chat")
+def agent_chat(member: str, request: ChatRequest) -> dict:
+    """Ask one crew member a question. Chat can only read data, never change it."""
+    from agents.chat import MEMBERS, chat
+
+    from .practice_chat import practice_answer
+
+    if member not in MEMBERS:
+        raise HTTPException(404, "Unknown crew member.")
+    message = request.message.strip()
+    if not message and not request.attachment:
+        raise HTTPException(400, "Type a message first.")
+    if len(message) > 4000:
+        raise HTTPException(400, "That message is too long. Keep it under 4,000 characters.")
+    attachment = request.attachment.model_dump() if request.attachment else None
+    if attachment:
+        if not attachment["name"].lower().endswith(ATTACHMENT_TYPES):
+            raise HTTPException(400, "Attach a CSV, TSV, TXT, JSON or Markdown file.")
+        if len(attachment["text"]) > MAX_ATTACHMENT_CHARS:
+            raise HTTPException(400, "That file is too large. Keep it under about 200 KB.")
+    if request.mode not in ("practice", "live"):
+        raise HTTPException(400, "Mode must be practice or live.")
+    if request.mode == "practice" or public_demo():
+        return {**practice_answer(member, attachment), "mode": "practice"}
+
+    today = f"{datetime.now():%Y-%m-%d}"
+    limit = live_chats_per_day()
+    with _lock:
+        if limit and _live_chats.get(today, 0) >= limit:
+            raise HTTPException(429, f"Today's {limit} Live AI chats are used up. "
+                                     "Switch to Practice mode in Settings.")
+        _live_chats[today] = _live_chats.get(today, 0) + 1
+    history = [turn.model_dump() for turn in request.history]
+    try:
+        answer = chat(member, message or "Please look at the attached file.", history,
+                      attachment)
+    except Exception as exc:  # noqa: BLE001 - shown to the person as a plain message
+        raise HTTPException(503, f"The AI couldn't answer just now ({type(exc).__name__}). "
+                                 "Try again in a minute, or use Practice mode.") from exc
+    return {**answer, "mode": "live"}
+
+
+@app.get("/api/factory")
+def factory() -> dict:
+    """The factory's records, for the Factory page."""
+    today = current_date()
+    with closing(_db()) as conn:
+        def rows(sql: str) -> list[dict]:
+            return [dict(row) for row in conn.execute(sql)]
+
+        return {
+            "today": today,
+            "stock": rows("""
+                SELECT m.id AS material_id, m.name, m.kind, m.unit, m.reorder_point,
+                       l.warehouse_id, SUM(l.qty) AS qty, MIN(l.expiry_date) AS next_expiry
+                FROM inventory_lots l JOIN materials m ON m.id = l.material_id
+                GROUP BY m.id, l.warehouse_id ORDER BY m.kind, m.name, l.warehouse_id"""),
+            "suppliers": rows("""
+                SELECT s.id, s.name, s.city, s.on_time_rate, s.quality_score, s.active,
+                       COUNT(o.material_id) AS materials
+                FROM suppliers s LEFT JOIN supplier_offers o ON o.supplier_id = s.id
+                GROUP BY s.id ORDER BY s.name"""),
+            "purchase_orders": rows("""
+                SELECT po.*, s.name AS supplier_name FROM purchase_orders po
+                JOIN suppliers s ON s.id = po.supplier_id ORDER BY po.ordered_on DESC"""),
+            "production": planning.production_schedule(conn),
+            "sales_orders": rows("""
+                SELECT so.*, c.name AS customer_name FROM sales_orders so
+                JOIN customers c ON c.id = so.customer_id ORDER BY so.promised_date"""),
+            "shipments": planning.shipment_status(conn, today),
+            "quality": planning.quality_results(conn),
+            "warehouses": queries.warehouse_usage(conn),
+        }
+
+
 @app.get("/api/overview")
 def overview() -> dict:
     """Everything the dashboard shows about the factory right now."""

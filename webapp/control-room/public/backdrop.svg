@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+  <!-- An original drawing of a warehouse aisle, made for this project. It's shown heavily
+       blurred behind the app, so only its light and colour come through. -->
+  <defs>
+    <linearGradient id="air" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b1626"/>
+      <stop offset="0.55" stop-color="#1c2a3d"/>
+      <stop offset="1" stop-color="#2b2219"/>
+    </linearGradient>
+    <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a3026"/>
+      <stop offset="1" stop-color="#5a4732"/>
+    </linearGradient>
+    <radialGradient id="lamp" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffe2a8" stop-opacity="1"/>
+      <stop offset="1" stop-color="#ffb347" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.4" r="0.6">
+      <stop offset="0" stop-color="#ffcc80" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#ffcc80" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#air)"/>
+  <polygon points="0,1000 1600,1000 980,560 620,560" fill="url(#floor)"/>
+  <rect x="0" y="0" width="1600" height="1000" fill="url(#glow)"/>
+
+  <!-- left racks, getting smaller towards the far end -->
+  <g fill="#1d3550">
+    <polygon points="0,140 600,470 600,600 0,1000"/>
+  </g>
+  <g fill="#c8743a" opacity="0.85">
+    <polygon points="20,230 160,300 160,380 20,330"/>
+    <polygon points="190,315 300,370 300,430 190,395"/>
+    <polygon points="330,385 420,430 420,475 330,450"/>
+    <polygon points="20,420 160,470 160,560 20,540"/>
+    <polygon points="190,480 300,515 300,575 190,555"/>
+    <polygon points="330,525 420,550 420,590 330,580"/>
+  </g>
+  <g fill="#d9a441" opacity="0.8">
+    <polygon points="440,440 520,470 520,505 440,485"/>
+    <polygon points="440,560 520,575 520,600 440,595"/>
+    <polygon points="20,620 160,650 160,760 20,760"/>
+    <polygon points="190,640 300,655 300,720 190,720"/>
+  </g>
+
+  <!-- right racks -->
+  <g fill="#1d3550">
+    <polygon points="1600,140 1000,470 1000,600 1600,1000"/>
+  </g>
+  <g fill="#b9612f" opacity="0.85">
+    <polygon points="1580,230 1440,300 1440,380 1580,330"/>
+    <polygon points="1410,315 1300,370 1300,430 1410,395"/>
+    <polygon points="1270,385 1180,430 1180,475 1270,450"/>
+    <polygon points="1580,420 1440,470 1440,560 1580,540"/>
+    <polygon points="1410,480 1300,515 1300,575 1410,555"/>
+  </g>
+  <g fill="#e0b04f" opacity="0.8">
+    <polygon points="1160,440 1080,470 1080,505 1160,485"/>
+    <polygon points="1270,525 1180,550 1180,590 1270,580"/>
+    <polygon points="1580,620 1440,650 1440,760 1580,760"/>
+    <polygon points="1410,640 1300,655 1300,720 1410,720"/>
+  </g>
+
+  <!-- ceiling lights -->
+  <g>
+    <circle cx="800" cy="200" r="90" fill="url(#lamp)"/>
+    <circle cx="800" cy="320" r="70" fill="url(#lamp)"/>
+    <circle cx="800" cy="410" r="50" fill="url(#lamp)"/>
+    <circle cx="800" cy="470" r="35" fill="url(#lamp)"/>
+    <circle cx="420" cy="150" r="80" fill="url(#lamp)"/>
+    <circle cx="1180" cy="150" r="80" fill="url(#lamp)"/>
+    <circle cx="560" cy="300" r="55" fill="url(#lamp)"/>
+    <circle cx="1040" cy="300" r="55" fill="url(#lamp)"/>
+  </g>
+
+  <!-- a forklift's lights far down the aisle -->
+  <circle cx="770" cy="590" r="18" fill="#9fd3ff" opacity="0.7"/>
+  <circle cx="830" cy="590" r="18" fill="#9fd3ff" opacity="0.7"/>
+</svg>

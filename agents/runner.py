@@ -35,11 +35,11 @@ def is_rate_limited(exc: Exception) -> bool:
     return busy and "PerDay" not in text and "per day" not in text.lower()
 
 
-def _invoke(agent, request: str, sleep):
+def _invoke(agent, conversation: list, sleep):
     for wait in (*RETRY_WAITS_SECONDS, None):
         try:
             return agent.invoke(
-                {"messages": [("user", request)]},
+                {"messages": conversation},
                 config={"recursion_limit": MAX_STEPS},
             )
         except Exception as exc:
@@ -48,10 +48,17 @@ def _invoke(agent, request: str, sleep):
             sleep(wait)
 
 
-def run_agent(agent, request: str, sleep=time.sleep) -> dict:
-    """Run an agent once and return its final report and the tools it used."""
-    result = _invoke(agent, request, sleep)
-    messages = result["messages"]
+def run_agent(agent, request: str | list, sleep=time.sleep) -> dict:
+    """Run an agent once and return its final report and the tools it used.
+
+    request is one message, or a whole conversation as (role, text) pairs for chat.
+    """
+    conversation = request if isinstance(request, list) else [("user", request)]
+    result = _invoke(agent, conversation, sleep)
+    everything = result["messages"]
+    # Only the new messages count. The earlier chat turns are inputs, not this run's work.
+    messages = everything[len(conversation):] if len(everything) > len(conversation) \
+        else everything
     tool_calls = [
         {"tool": call["name"], "args": call["args"]}
         for message in messages

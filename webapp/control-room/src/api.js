@@ -24,6 +24,13 @@ export const api = {
     request('/api/signup', { method: 'POST', body: JSON.stringify({ name, email, password }) }),
   logout: () => request('/api/logout', { method: 'POST' }),
   overview: () => request('/api/overview'),
+  factory: () => request('/api/factory'),
+  agents: () => request('/api/agents'),
+  chat: (member, body) =>
+    request(`/api/agents/${encodeURIComponent(member)}/chat`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   audit: () => request('/api/audit'),
   startRun: (mode) => request('/api/runs', { method: 'POST', body: JSON.stringify({ mode }) }),
   run: (runId) => request(`/api/runs/${encodeURIComponent(runId)}`),
