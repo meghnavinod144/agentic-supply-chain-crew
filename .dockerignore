@@ -15,3 +15,8 @@ webapp/frontend/dist
 *.md
 !rag/corpus/*.md
 !prompts/*.md
+webapp/control-room/node_modules
+webapp/control-room/dist
+data/scm.db*
+data/crew_checkpoints.db*
+scm_eval/results

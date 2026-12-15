@@ -18,7 +18,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 TOOL_CATALOG = REPO / "docs" / "tool_catalog.md"
-README = REPO / "README.md"
+README = REPO / "docs" / "titan" / "README.md"  # Titan's README, kept as written
 CLAUDE_MD = REPO / "CLAUDE.md"
 
 

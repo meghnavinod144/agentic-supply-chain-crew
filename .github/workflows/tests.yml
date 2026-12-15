@@ -44,6 +44,9 @@ jobs:
       - name: Run the evaluation suites and enforce the floor
         run: python -m eval.run_eval --fail-under 1.0 --retrieval-fail-under 0.85
 
+      - name: Run the supply chain crew scenario checks (no AI)
+        run: python -m scm_eval.run_eval
+
       - name: Upload the scorecard
         if: always()
         uses: actions/upload-artifact@v4
@@ -159,3 +162,18 @@ jobs:
           docker compose logs --tail 30
           docker compose down -v
           docker rm -f tos-api || true
+
+  control-room:
+    name: control room build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: webapp/control-room/package-lock.json
+      - run: npm ci
+        working-directory: webapp/control-room
+      - run: npm run build
+        working-directory: webapp/control-room
