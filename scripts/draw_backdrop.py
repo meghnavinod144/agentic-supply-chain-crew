@@ -56,7 +56,7 @@ def rack(side):
     top, bottom = 40, 930
     depths = [1.0, 0.72, 0.54, 0.42, 0.33, 0.27, 0.22, 0.18, 0.15]
     levels = [bottom, 760, 590, 420, 250, top]
-    for d_near, d_far in zip(depths, depths[1:]):
+    for d_near, d_far in zip(depths, depths[1:], strict=False):
         for lv in range(len(levels) - 1):
             y_low, y_high = levels[lv], levels[lv + 1]
             # a few boxes and pallets on each shelf
