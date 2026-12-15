@@ -27,9 +27,29 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+
+def content_text(content) -> str:
+    """Return a model reply as plain text.
+
+    Some models reply with one string. Newer Gemini models reply with a list of parts,
+    such as [{"type": "text", "text": "..."}], and parts that are not text are skipped.
+    """
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        pieces = []
+        for part in content:
+            if isinstance(part, str):
+                pieces.append(part)
+            elif isinstance(part, dict) and isinstance(part.get("text"), str):
+                pieces.append(part["text"])
+        return "".join(pieces)
+    return ""
+
+
 # Ordered by auto-detect priority (first present key wins when TOS_MODEL is unset).
 PROVIDERS = [
-    {"id": "google_genai", "keys": ["GOOGLE_API_KEY", "GEMINI_API_KEY"], "default": "gemini-2.5-flash",
+    {"id": "google_genai", "keys": ["GOOGLE_API_KEY", "GEMINI_API_KEY"], "default": "gemini-flash-lite-latest",
      "pip": "langchain-google-genai", "note": "free tier, low RPM"},
     {"id": "groq", "keys": ["GROQ_API_KEY"], "default": "llama-3.3-70b-versatile",
      "pip": "langchain-groq", "note": "fast, daily token cap"},
@@ -142,7 +162,7 @@ class _ChatLLM:
         resp = self._model.invoke(
             [SystemMessage(content=system), HumanMessage(content=user)], config=config or None
         )
-        return resp.content if hasattr(resp, "content") else str(resp)
+        return content_text(resp.content) if hasattr(resp, "content") else str(resp)
 
 
 @lru_cache(maxsize=1)

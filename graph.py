@@ -170,10 +170,9 @@ def _tool_events(messages, agent, rid):
 def _agent_report(messages) -> str:
     """All of the agent's spoken (non-tool) text, joined — so the full assessment reaches
     the transcript, not just the final one-liner (fixes the terse-report bug)."""
-    parts = [m.content for m in messages
-             if m.__class__.__name__ == "AIMessage"
-             and isinstance(m.content, str) and m.content.strip()]
-    return "\n".join(parts).strip()
+    parts = [llm.content_text(m.content) for m in messages
+             if m.__class__.__name__ == "AIMessage"]
+    return "\n".join(part for part in parts if part.strip()).strip()
 
 
 def _detect_followup(report: str, sender: str) -> str | None:
