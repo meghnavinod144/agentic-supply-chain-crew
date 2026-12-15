@@ -100,7 +100,7 @@ for x in (420, 800, 1180):
 
 add(f'<rect width="{W}" height="{H}" fill="url(#haze)"/>')
 # morning sun: high windows on the upper right, with light beams falling across the aisle
-for i, (wx, f) in enumerate(((1330, 1.0), (1150, 0.78), (1020, 0.62), (940, 0.5))):
+for wx, f in ((1330, 1.0), (1150, 0.78), (1020, 0.62), (940, 0.5)):
     x0, y0 = toward(wx, 25, f)
     w, h = 150 * f, 70 * f
     add(f'<rect x="{x0 - w / 2:.1f}" y="{y0:.1f}" width="{w:.1f}" height="{h:.1f}" rx="4" fill="url(#window)" opacity="0.95"/>')
