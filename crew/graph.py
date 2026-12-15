@@ -1,0 +1,474 @@
+"""The crew's workflow, built with LangGraph.
+
+    detect -> manager <-> specialists -> plan -> approval (pauses) -> execute -> finish
+
+The AI investigates, writes reports, and recommends an option. Plain code detects the
+problem, works out the options, checks the human's decision, and carries it out.
+"""
+from __future__ import annotations
+
+import json
+import operator
+import re
+import sqlite3
+from pathlib import Path
+from typing import Annotated, TypedDict
+
+from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+
+from agents.inventory import run_inventory_agent
+from agents.logistics import run_logistics_agent
+from agents.production import run_production_agent
+from agents.quality import run_quality_agent
+from agents.risk import run_risk_agent
+from agents.supplier import run_supplier_agent
+from scm import actions
+from scm.db import ROOT, connect, init_db
+from tools.scm_access import current_date
+
+from .options import build_options, detect_disruption, verify_action
+
+PROMPTS = Path(__file__).parent.parent / "prompts"
+CREW_ORDER = ["supplier", "inventory", "production", "logistics", "quality", "risk"]
+FIRST, LAST = "supplier", "risk"  # the supplier frames the problem; risk is the final check
+MIDDLE = [name for name in CREW_ORDER if name not in (FIRST, LAST)]
+MANAGER_ACTOR = "manager-agent"
+REPORT_CHARS = 2000  # keeps each report small, so runs use fewer tokens
+DEFAULT_CHECKPOINTS = ROOT / "data" / "crew_checkpoints.db"
+
+
+class CrewState(TypedDict, total=False):
+    run_id: str
+    mode: str
+    today: str
+    disruption: dict | None
+    visited: list[str]
+    reports: dict[str, str]
+    failed_agents: list[str]
+    pending_question: dict | None
+    next_agent: str
+    risk_verdict: str
+    options: list[dict]
+    recommendation: dict
+    decision: dict
+    execution: dict
+    verification: dict
+    status: str
+    events: Annotated[list[dict], operator.add]
+
+
+def _event(kind: str, **details) -> dict:
+    return {"type": kind, **details}
+
+
+def _conn() -> sqlite3.Connection:
+    conn = connect()
+    init_db(conn)
+    return conn
+
+
+def find_followup(report: str, sender: str) -> dict | None:
+    """Find a line where one agent asks another crew member a question."""
+    match = re.search(r"FOLLOWUP:\s*(\w+)\s*[-:—]\s*(.+)", report)
+    if not match:
+        return None
+    target = match[1].lower()
+    if target not in CREW_ORDER or target == sender:
+        return None
+    return {"from": sender, "to": target, "question": match[2].strip()}
+
+
+def allowed_agents(visited: list[str], pending_question: dict | None) -> list[str]:
+    """Which crew members may work next. These are rules, so they always hold:
+
+    - The Supplier agent goes first, and the Risk agent always goes last.
+    - Every crew member runs exactly once, so the crew always finishes.
+    - A question to a crew member who hasn't worked yet is answered next.
+    When more than one is allowed, the Manager's AI chooses the order.
+    """
+    if FIRST not in visited:
+        return [FIRST]
+    waiting = [name for name in MIDDLE if name not in visited]
+    if pending_question and pending_question["to"] in waiting:
+        return [pending_question["to"]]
+    if waiting:
+        return waiting
+    return [] if LAST in visited else [LAST]
+
+
+def find_verdict(report: str) -> str:
+    match = re.search(r"VERDICT:\s*(PROCEED|CAUTION|HALT)", report)
+    return match[1] if match else "MISSING"
+
+
+def ai_route(state: dict, allowed: list[str]) -> str:
+    """Ask the AI which allowed crew member should work next."""
+    import llm
+
+    system = (PROMPTS / "manager_routing.md").read_text(encoding="utf-8")
+    done = {name: report[:600] for name, report in state.get("reports", {}).items()}
+    user = json.dumps({"problem": state.get("disruption"), "finished_reports": done,
+                       "choose_one_of": allowed}, indent=1)
+    return llm.complete(system, user, agent="manager").strip().lower()
+
+
+def choose_route(state: dict, allowed: list[str], route, label: str = "ai") -> tuple[str, str]:
+    """Use the router's choice only if it's allowed; otherwise take the first allowed.
+
+    label says who chose: "ai" normally, "practice" for Practice mode's scripted router.
+    """
+    if len(allowed) == 1:
+        return allowed[0], "rule"
+    try:
+        answer = route(state, allowed)
+        picked = next((name for name in allowed if name == str(answer).strip().lower()), None)
+        if picked is None:
+            picked = next((name for name in allowed if name in str(answer).lower()), None)
+        if picked:
+            return picked, label
+    except Exception:  # noqa: BLE001 - a routing failure must not stop the crew
+        pass
+    return allowed[0], "rule_fallback"
+
+
+def rule_based_choice(options: list[dict]) -> dict | None:
+    return next((option for option in options if option["feasible"]), None)
+
+
+def ai_recommendation(disruption: dict, options: list[dict], reports: dict) -> dict:
+    """Ask the AI to recommend an option. Failures are handled by choose_recommendation."""
+    import llm
+
+    system = (PROMPTS / "manager_system.md").read_text(encoding="utf-8")
+    user = json.dumps(
+        {"disruption": disruption, "options": options, "specialist_reports": reports},
+        indent=1,
+    )
+    reply = llm.complete(system, user, agent="manager")
+    match = re.search(r"\{.*\}", reply, re.DOTALL)
+    if not match:
+        raise ValueError("The model didn't reply with JSON.")
+    return json.loads(match[0])
+
+
+def choose_recommendation(
+    disruption: dict, options: list[dict], reports: dict, recommend
+) -> dict:
+    """Use the AI's choice only if it's feasible, otherwise use the rule and say so."""
+    best = rule_based_choice(options)
+    feasible_ids = {option["id"] for option in options if option["feasible"]}
+    try:
+        answer = recommend(disruption, options, reports)
+        reason = str(answer["reason"]).strip()
+        if answer["option_id"] in feasible_ids and reason:
+            # Practice mode labels itself, so a scripted answer is never shown as AI.
+            source = "practice" if answer.get("source") == "practice" else "ai"
+            return {"option_id": answer["option_id"], "reason": reason, "source": source,
+                    "rule_based_option_id": best["id"]}
+        problem = f"The AI chose an option that isn't allowed: {answer['option_id']}."
+    except Exception as exc:  # noqa: BLE001 - a model failure must never block the human
+        problem = f"The AI recommendation failed ({type(exc).__name__})."
+    return {
+        "option_id": best["id"],
+        "reason": f"{problem} Showing the lowest-cost feasible option instead.",
+        "source": "rule_fallback",
+        "rule_based_option_id": best["id"],
+    }
+
+
+def check_decision(decision: dict, options: list[dict]) -> tuple[dict | None, str]:
+    """Return the chosen option, or the reason the decision can't be accepted."""
+    if not isinstance(decision, dict):
+        return None, "The decision wasn't readable."
+    if not str(decision.get("approver") or "").strip():
+        return None, "A named approver is required."
+    if decision.get("decision") == "reject":
+        return None, ""
+    if decision.get("decision") != "approve":
+        return None, "The decision must be approve or reject."
+    option = next((o for o in options if o["id"] == decision.get("option_id")), None)
+    if option is None or not option["feasible"]:
+        return None, f"{decision.get('option_id')} isn't a feasible option."
+    return option, ""
+
+
+def build_crew(
+    checkpointer,
+    specialists: dict | None = None,
+    recommend=ai_recommendation,
+    route=ai_route,
+    route_label: str = "ai",
+):
+    """Assemble the workflow. Tests pass in scripted agents to avoid using AI quota."""
+    team = specialists or {
+        "supplier": run_supplier_agent,
+        "inventory": run_inventory_agent,
+        "production": run_production_agent,
+        "logistics": run_logistics_agent,
+        "quality": run_quality_agent,
+        "risk": run_risk_agent,
+    }
+
+    def detect(state: CrewState) -> dict:
+        today = state.get("today") or current_date()
+        conn = _conn()
+        try:
+            disruption = detect_disruption(conn, today)
+            if disruption is None:
+                return {"today": today, "disruption": None, "status": "NO_DISRUPTION",
+                        "events": [_event("detected_nothing")]}
+            with conn:
+                conn.execute(
+                    """
+                    INSERT INTO disruptions (id, kind, reference, material_id, warehouse_id,
+                                             shortage_qty, need_by, status, detected_on)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', ?)
+                    ON CONFLICT (id) DO UPDATE SET status = 'OPEN',
+                        shortage_qty = excluded.shortage_qty, need_by = excluded.need_by
+                    """,
+                    (disruption["id"], disruption["kind"], disruption["reference"],
+                     disruption["material_id"], disruption["warehouse_id"],
+                     disruption["shortage_qty"], disruption["need_by"], today),
+                )
+            actions.log_event(conn, today, MANAGER_ACTOR, "DISRUPTION_DETECTED",
+                              disruption["id"], disruption)
+            return {
+                "today": today, "disruption": disruption, "visited": [], "reports": {},
+                "failed_agents": [], "pending_question": None, "risk_verdict": "NOT_RUN",
+                "status": "INVESTIGATING",
+                "events": [_event("detected", disruption=disruption)],
+            }
+        finally:
+            conn.close()
+
+    def manager(state: CrewState) -> dict:
+        allowed = allowed_agents(state["visited"], state.get("pending_question"))
+        if not allowed:
+            return {"next_agent": "plan", "events": [_event("route", to="plan", source="rule")]}
+        name, source = choose_route(state, allowed, route, route_label)
+        return {"next_agent": name,
+                "events": [_event("route", to=name, allowed=allowed, source=source)]}
+
+    def specialist(name: str):
+        def node(state: CrewState) -> dict:
+            disruption = state["disruption"]
+            question = state.get("pending_question")
+            parts = [
+                f"Problem: {disruption['supplier_name']} order {disruption['reference']} is "
+                f"{disruption['days_late']} days late. {disruption['warehouse_id']} is "
+                f"{disruption['shortage_qty']} units short of {disruption['material_id']}, "
+                f"needed by {disruption['need_by']}."
+            ]
+            for sender, report in state["reports"].items():
+                parts.append(f"Report from {sender}:\n{report[:REPORT_CHARS]}")
+            if question and question["to"] == name:
+                parts.append(f"Question from {question['from']}: {question['question']}")
+            try:
+                result = team[name]("\n\n".join(parts))
+                report = result["report"]
+                failed = list(state["failed_agents"])
+                tool_calls = result["tool_calls"]
+                event = _event("agent_report", agent=name, report=report, tool_calls=tool_calls,
+                               model_calls=result.get("model_calls", 0))
+            except Exception as exc:  # noqa: BLE001 - one failed agent must not hide the rest
+                report = f"[{name} failed: {type(exc).__name__}. Its input is missing.]"
+                failed = [*state["failed_agents"], name]
+                event = _event("agent_failed", agent=name, error=type(exc).__name__)
+            update = {
+                "visited": [*state["visited"], name],
+                "reports": {**state["reports"], name: report},
+                "failed_agents": failed,
+                "pending_question": find_followup(report, name),
+                "events": [event],
+            }
+            if name == LAST:
+                update["risk_verdict"] = "FAILED" if name in failed else find_verdict(report)
+            return update
+        return node
+
+    def plan(state: CrewState) -> dict:
+        conn = _conn()
+        try:
+            disruption = state["disruption"]
+            options = build_options(conn, disruption, state["today"])
+            if state.get("risk_verdict") == "HALT":
+                with conn:
+                    conn.execute("UPDATE disruptions SET status = 'ESCALATED' WHERE id = ?",
+                                 (disruption["id"],))
+                actions.log_event(conn, state["today"], MANAGER_ACTOR, "ESCALATED_RISK_HALT",
+                                  disruption["id"], {"risk_report": state["reports"].get(LAST)})
+                return {"options": options, "status": "ESCALATED",
+                        "events": [_event("escalated", reason="Risk agent said HALT",
+                                          options=options)]}
+            if rule_based_choice(options) is None:
+                with conn:
+                    conn.execute("UPDATE disruptions SET status = 'ESCALATED' WHERE id = ?",
+                                 (disruption["id"],))
+                actions.log_event(conn, state["today"], MANAGER_ACTOR, "ESCALATED_NO_OPTION",
+                                  disruption["id"], {"options": [o["id"] for o in options]})
+                return {"options": options, "status": "ESCALATED",
+                        "events": [_event("escalated", options=options)]}
+            recommendation = choose_recommendation(
+                disruption, options, state["reports"], recommend
+            )
+            actions.log_event(conn, state["today"], MANAGER_ACTOR, "RECOMMENDED",
+                              disruption["id"], recommendation)
+            return {"options": options, "recommendation": recommendation,
+                    "status": "AWAITING_APPROVAL",
+                    "events": [_event("recommendation", recommendation=recommendation,
+                                      options=options)]}
+        finally:
+            conn.close()
+
+    def approval(state: CrewState) -> dict:
+        # interrupt() freezes the run here and saves it to disk. Nothing has changed yet.
+        decision = interrupt({
+            "type": "approval_request",
+            "disruption": state["disruption"],
+            "options": state["options"],
+            "recommendation": state["recommendation"],
+            "failed_agents": state["failed_agents"],
+            "risk_verdict": state.get("risk_verdict", "NOT_RUN"),
+            "risk_report": state["reports"].get(LAST, ""),
+        })
+        return {"decision": decision,
+                "events": [_event("human_decision", decision=decision)]}
+
+    def execute(state: CrewState) -> dict:
+        disruption, today = state["disruption"], state["today"]
+        decision = state["decision"]
+        conn = _conn()
+        try:
+            option, problem = check_decision(decision, state["options"])
+            named = decision.get("approver") if isinstance(decision, dict) else None
+            approver = str(named or "unknown")
+            if option is None:
+                status = "INVALID_DECISION" if problem else "REJECTED"
+                if status == "REJECTED":
+                    with conn:
+                        conn.execute("UPDATE disruptions SET status = 'REJECTED' WHERE id = ?",
+                                     (disruption["id"],))
+                actions.log_event(conn, today, approver, status, disruption["id"],
+                                  {"problem": problem} if problem else {})
+                return {"status": status, "execution": {"done": False, "problem": problem},
+                        "events": [_event(status.lower(), problem=problem)]}
+
+            # Things may have changed during the wait, so check the facts again before acting.
+            fresh = next(
+                (o for o in build_options(conn, disruption, today) if o["id"] == option["id"]),
+                None,
+            )
+            if fresh is None or not fresh["feasible"] or fresh["qty"] != option["qty"]:
+                with conn:
+                    conn.execute(
+                        "UPDATE disruptions SET status = 'REPLAN_NEEDED' WHERE id = ?",
+                        (disruption["id"],),
+                    )
+                problem = f"{option['id']} is no longer possible, so nothing was changed."
+                actions.log_event(conn, today, approver, "REPLAN_NEEDED", disruption["id"],
+                                  {"problem": problem})
+                return {"status": "REPLAN_NEEDED",
+                        "execution": {"done": False, "problem": problem},
+                        "events": [_event("replan_needed", problem=problem)]}
+
+            key = f"{state['run_id']}:{option['id']}"
+            try:
+                if option["kind"] == "TRANSFER":
+                    result = actions.transfer_stock(
+                        conn, material_id=disruption["material_id"],
+                        from_warehouse_id=option["source_id"],
+                        to_warehouse_id=disruption["warehouse_id"], qty=option["qty"],
+                        approved_by=approver, idempotency_key=key, today=today,
+                    )
+                else:
+                    result = actions.create_purchase_order(
+                        conn, supplier_id=option["source_id"],
+                        material_id=disruption["material_id"],
+                        warehouse_id=disruption["warehouse_id"], qty=option["qty"],
+                        approved_by=approver, idempotency_key=key, today=today,
+                    )
+            except actions.ActionRejected as exc:
+                return {"status": "REPLAN_NEEDED",
+                        "execution": {"done": False, "problem": str(exc)},
+                        "events": [_event("replan_needed", problem=str(exc))]}
+
+            check = verify_action(conn, disruption, option, result["id"])
+            status = "MITIGATED" if check["confirmed"] else "ESCALATED"
+            with conn:
+                conn.execute(
+                    "UPDATE disruptions SET status = ?, action_type = ?, action_ref = ? "
+                    "WHERE id = ?",
+                    (status, option["kind"], result["id"], disruption["id"]),
+                )
+            actions.log_event(conn, today, MANAGER_ACTOR, "ACTION_VERIFIED", disruption["id"],
+                              {"action_ref": result["id"], **check})
+            return {
+                "status": status,
+                "execution": {"done": True, "option_id": option["id"], "ref": result["id"],
+                              "arrival_date": option["arrival_date"], "approver": approver},
+                "verification": check,
+                "events": [_event("executed", ref=result["id"], verification=check)],
+            }
+        finally:
+            conn.close()
+
+    graph = StateGraph(CrewState)
+    graph.add_node("detect", detect)
+    graph.add_node("manager", manager)
+    for name in CREW_ORDER:
+        graph.add_node(name, specialist(name))
+        graph.add_edge(name, "manager")
+    graph.add_node("plan", plan)
+    graph.add_node("approval", approval)
+    graph.add_node("execute", execute)
+
+    graph.add_edge(START, "detect")
+    graph.add_conditional_edges(
+        "detect", lambda s: "manager" if s.get("disruption") else END, ["manager", END]
+    )
+    graph.add_conditional_edges(
+        "manager", lambda s: s["next_agent"], [*CREW_ORDER, "plan"]
+    )
+    graph.add_conditional_edges(
+        "plan", lambda s: "approval" if s["status"] == "AWAITING_APPROVAL" else END,
+        ["approval", END],
+    )
+    graph.add_edge("approval", "execute")
+    graph.add_edge("execute", END)
+    return graph.compile(checkpointer=checkpointer)
+
+
+def open_checkpointer(path: str | Path | None = None) -> SqliteSaver:
+    """Save runs to a file, so an approval still waits after the program restarts."""
+    conn = sqlite3.connect(str(path or DEFAULT_CHECKPOINTS), check_same_thread=False)
+    saver = SqliteSaver(conn)
+    saver.setup()
+    return saver
+
+
+def run_config(run_id: str) -> dict:
+    return {"configurable": {"thread_id": run_id}}
+
+
+def start_run(graph, run_id: str, today: str | None = None, mode: str = "live") -> dict:
+    state = {"run_id": run_id, "mode": mode, "events": []}
+    if today:
+        state["today"] = today
+    return graph.invoke(state, run_config(run_id))
+
+
+def pending_approval(graph, run_id: str) -> dict | None:
+    snapshot = graph.get_state(run_config(run_id))
+    for task in snapshot.tasks:
+        for item in task.interrupts:
+            return item.value
+    return None
+
+
+def submit_decision(graph, run_id: str, decision: dict) -> dict:
+    """Give the human's decision to a paused run. It only works once per approval."""
+    if pending_approval(graph, run_id) is None:
+        raise ValueError(f"Run {run_id} isn't waiting for an approval.")
+    return graph.invoke(Command(resume=decision), run_config(run_id))

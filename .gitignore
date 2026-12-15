@@ -31,3 +31,16 @@ webapp/frontend/dist/
 models/rul_FD002_*
 models/rul_FD003_*
 models/rul_FD004_*
+
+# Local supply chain database, rebuilt with: python -m scm.seed
+data/scm.db
+data/scm.db-*
+
+# Saved crew runs, including approvals waiting for a person
+data/crew_checkpoints.db*
+
+# control room build output
+webapp/control-room/dist/
+
+# installed JavaScript packages, rebuilt with npm install
+node_modules/

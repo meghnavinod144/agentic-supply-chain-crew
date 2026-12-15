@@ -1,0 +1,24 @@
+"""Shared by the crew's tools: read-only database access and the factory's current date."""
+from __future__ import annotations
+
+import os
+import sqlite3
+
+from scm.db import connect
+from scm.seed import SCENARIO_TODAY
+
+
+def current_date() -> str:
+    """The factory's "today". The sample story is fixed, so its dates never go stale."""
+    return os.getenv("SCM_TODAY", SCENARIO_TODAY)
+
+
+def read_only_connection() -> sqlite3.Connection:
+    conn = connect()
+    conn.execute("PRAGMA query_only = ON")  # any attempt to change data now fails
+    return conn
+
+
+def material_exists(conn: sqlite3.Connection, material_id: str) -> bool:
+    row = conn.execute("SELECT 1 FROM materials WHERE id = ?", (material_id,)).fetchone()
+    return row is not None
