@@ -7,6 +7,7 @@ from __future__ import annotations
 import sqlite3
 
 from scm import planning, queries
+from scm.notifications import notify
 
 
 def detect_disruption(conn: sqlite3.Connection, today: str) -> dict | None:
@@ -225,5 +226,9 @@ def monitor_disruption(conn: sqlite3.Connection, disruption_id: str, today: str)
                 "UPDATE disruptions SET status = 'RESOLVED', resolved_on = ? WHERE id = ?",
                 (today, disruption_id),
             )
+        notify(conn, agent="manager", severity="success", today=today,
+               link_page="operations", reference=disruption_id,
+               key=f"resolved:{disruption_id}:{item['action_ref']}",
+               title=f"Resolved: {disruption_id}", body=f"{detail}\n\nThe shortage is fixed.")
     return {"id": disruption_id, "status": "RESOLVED" if resolved else "MITIGATED",
             "overdue": overdue, "detail": detail}

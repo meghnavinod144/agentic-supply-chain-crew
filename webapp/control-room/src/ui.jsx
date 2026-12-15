@@ -16,6 +16,9 @@ const PATHS = {
   close: 'M6 6l12 12M18 6 6 18',
   arrow: 'M5 12h14M13 6l6 6-6 6',
   refresh: 'M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5',
+  bell: 'M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0',
+  report: 'M7 3h7l4 4v14H7zM14 3v4h4M10 12h6M10 16h6M10 8h2',
+  print: 'M7 9V4h10v5M7 17H5v-6h14v6h-2M8 14h8v6H8z',
 }
 
 export function Icon({ name, size = 18 }) {

@@ -278,6 +278,127 @@ def agent_chat(member: str, request: ChatRequest) -> dict:
     return {**answer, "mode": "live"}
 
 
+def _reader(request: Request) -> str:
+    account = current_account(request)
+    return account["email"] if account else "local"
+
+
+@app.get("/api/notifications")
+def notifications_list(request: Request) -> dict:
+    """The crew's updates. Each agent checks its own area first, so new problems appear."""
+    from scm import notifications
+
+    with closing(_db()) as conn:
+        notifications.scan(conn, current_date())
+        reader = _reader(request)
+        return {"unread": notifications.unread_count(conn, reader),
+                "items": notifications.listing(conn, reader)}
+
+
+@app.get("/api/notifications/unread")
+def notifications_unread(request: Request) -> dict:
+    from scm import notifications
+
+    with closing(_db()) as conn:
+        return {"unread": notifications.unread_count(conn, _reader(request))}
+
+
+@app.post("/api/notifications/{notification_id}/read")
+def notification_read(notification_id: int, request: Request) -> dict:
+    from scm import notifications
+
+    with closing(_db()) as conn:
+        if not conn.execute("SELECT 1 FROM notifications WHERE id = ?",
+                            (notification_id,)).fetchone():
+            raise HTTPException(404, "Unknown notification.")
+        notifications.mark_read(conn, _reader(request), notification_id)
+        return {"unread": notifications.unread_count(conn, _reader(request))}
+
+
+@app.post("/api/notifications/read-all")
+def notifications_read_all(request: Request) -> dict:
+    from scm import notifications
+
+    with closing(_db()) as conn:
+        notifications.mark_read(conn, _reader(request))
+        return {"unread": 0}
+
+
+class ReportRequest(BaseModel):
+    period: str = "weekly"
+    date: str | None = None
+    mode: str = "practice"
+
+
+class ScheduleRequest(BaseModel):
+    schedule: str
+
+
+@app.get("/api/reports")
+def reports_list(period: str | None = None, year: int | None = None,
+                 covering: str | None = None) -> dict:
+    """Reports, newest first. The Manager creates the scheduled report automatically."""
+    from scm import reports
+
+    with closing(_db()) as conn:
+        reports.ensure_scheduled(conn, current_date())
+        sql = "SELECT * FROM reports WHERE 1 = 1"
+        args: list = []
+        if period:
+            sql += " AND period = ?"
+            args.append(period)
+        if year:
+            sql += " AND start_date <= ? AND end_date >= ?"
+            args += [f"{year}-12-31", f"{year}-01-01"]
+        if covering:
+            sql += " AND start_date <= ? AND end_date >= ?"
+            args += [covering, covering]
+        rows = conn.execute(sql + " ORDER BY start_date DESC, period", args).fetchall()
+        return {"schedule": reports.schedule(conn), "today": current_date(),
+                "items": [reports.as_dict(row, full=False) for row in rows]}
+
+
+@app.get("/api/reports/{report_id}")
+def report_detail(report_id: int) -> dict:
+    from scm import reports
+
+    with closing(_db()) as conn:
+        row = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Unknown report.")
+        return reports.as_dict(row)
+
+
+@app.post("/api/reports")
+def report_create(request: ReportRequest) -> dict:
+    """Ask the Manager for a report covering a given date (or today)."""
+    from scm import reports
+
+    if request.period not in reports.PERIODS:
+        raise HTTPException(400, "Choose weekly, monthly or yearly.")
+    day = request.date or current_date()
+    try:
+        reports.period_bounds(request.period, day)
+    except ValueError as exc:
+        raise HTTPException(400, "Choose a valid date.") from exc
+    use_ai = request.mode == "live" and not public_demo()
+    with closing(_db()) as conn:
+        return reports.create(conn, request.period, day, current_date(), use_ai=use_ai)
+
+
+@app.put("/api/reports/schedule")
+def report_schedule(request: ScheduleRequest) -> dict:
+    from scm import reports
+
+    with closing(_db()) as conn:
+        try:
+            reports.set_schedule(conn, request.schedule)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        reports.ensure_scheduled(conn, current_date())
+        return {"schedule": reports.schedule(conn)}
+
+
 @app.get("/api/factory")
 def factory() -> dict:
     """The factory's records, for the Factory page."""

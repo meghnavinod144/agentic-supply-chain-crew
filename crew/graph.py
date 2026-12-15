@@ -26,6 +26,7 @@ from agents.risk import run_risk_agent
 from agents.supplier import run_supplier_agent
 from scm import actions
 from scm.db import ROOT, connect, init_db
+from scm.notifications import AGENT_NAMES, notify
 from tools.scm_access import current_date
 
 from .options import build_options, detect_disruption, verify_action
@@ -194,6 +195,29 @@ def check_decision(decision: dict, options: list[dict]) -> tuple[dict | None, st
     return option, ""
 
 
+def decision_impact(option: dict, options: list[dict]) -> dict:
+    """What a decision achieved, compared with waiting and with buying.
+
+    Recorded at the time of the decision, so reports can add it up later.
+    """
+    def worst_delay(choice: dict | None) -> int:
+        return max((c["days_late"] or 0 for c in (choice or {}).get("customer_impact") or []),
+                   default=0)
+
+    wait = next((o for o in options if o["id"] == "WAIT"), None)
+    on_time_buys = [o for o in options if o["kind"] == "BUY" and o["feasible"]]
+    cheapest_buy = min((o["immediate_cost_inr"] for o in on_time_buys), default=None)
+    saving = 0.0
+    if cheapest_buy is not None:
+        saving = max(0.0, cheapest_buy - option["immediate_cost_inr"])
+    return {
+        "option_id": option["id"],
+        "cost_inr": option["immediate_cost_inr"],
+        "customer_days_late_avoided": max(0, worst_delay(wait) - worst_delay(option)),
+        "saving_vs_cheapest_on_time_purchase_inr": saving,
+    }
+
+
 def build_crew(
     checkpointer,
     specialists: dict | None = None,
@@ -234,6 +258,16 @@ def build_crew(
                 )
             actions.log_event(conn, today, MANAGER_ACTOR, "DISRUPTION_DETECTED",
                               disruption["id"], disruption)
+            notify(conn, agent="manager", severity="critical", today=today,
+                   link_page="operations", reference=disruption["id"],
+                   key=f"{state['run_id']}:detected",
+                   title=f"Supply problem: {disruption['shortage_qty']} {disruption['material_id']} short",
+                   body=(f"**{disruption['supplier_name']}** order {disruption['reference']} is "
+                         f"{disruption['days_late']} days late, so {disruption['warehouse_id']} is "
+                         f"{disruption['shortage_qty']} units short, needed by "
+                         f"{disruption['need_by']}. Customer orders at risk: "
+                         f"{', '.join(disruption['customers_at_risk']) or 'none'}.\n\n"
+                         "The crew is investigating now."))
             return {
                 "today": today, "disruption": disruption, "visited": [], "reports": {},
                 "failed_agents": [], "pending_question": None, "risk_verdict": "NOT_RUN",
@@ -285,6 +319,16 @@ def build_crew(
             }
             if name == LAST:
                 update["risk_verdict"] = "FAILED" if name in failed else find_verdict(report)
+            conn = _conn()
+            try:
+                notify(conn, agent=name, severity="warning" if name in failed else "info",
+                       today=state["today"], link_page="operations", reference=disruption["id"],
+                       key=f"{state['run_id']}:{name}",
+                       title=(f"{AGENT_NAMES[name]} couldn't finish its report" if name in failed
+                              else f"{AGENT_NAMES[name]} reported to the Manager"),
+                       body=report[:3000])
+            finally:
+                conn.close()
             return update
         return node
 
@@ -299,6 +343,12 @@ def build_crew(
                                  (disruption["id"],))
                 actions.log_event(conn, state["today"], MANAGER_ACTOR, "ESCALATED_RISK_HALT",
                                   disruption["id"], {"risk_report": state["reports"].get(LAST)})
+                notify(conn, agent="manager", severity="critical", today=state["today"],
+                       link_page="operations", reference=disruption["id"],
+                       key=f"{state['run_id']}:escalated",
+                       title="The Risk agent stopped the plan for a person to review",
+                       body=("The Risk agent said HALT, so no approval was requested and nothing "
+                             "changed.\n\n" + str(state["reports"].get(LAST, ""))[:2000]))
                 return {"options": options, "status": "ESCALATED",
                         "events": [_event("escalated", reason="Risk agent said HALT",
                                           options=options)]}
@@ -308,6 +358,12 @@ def build_crew(
                                  (disruption["id"],))
                 actions.log_event(conn, state["today"], MANAGER_ACTOR, "ESCALATED_NO_OPTION",
                                   disruption["id"], {"options": [o["id"] for o in options]})
+                notify(conn, agent="manager", severity="critical", today=state["today"],
+                       link_page="operations", reference=disruption["id"],
+                       key=f"{state['run_id']}:escalated",
+                       title="No option can fix the supply problem in time",
+                       body=("None of the options fixes the shortage in time, so it needs a "
+                             "person's judgement. Nothing was changed."))
                 return {"options": options, "status": "ESCALATED",
                         "events": [_event("escalated", options=options)]}
             recommendation = choose_recommendation(
@@ -315,6 +371,16 @@ def build_crew(
             )
             actions.log_event(conn, state["today"], MANAGER_ACTOR, "RECOMMENDED",
                               disruption["id"], recommendation)
+            chosen = next(o for o in options if o["id"] == recommendation["option_id"])
+            notify(conn, agent="manager", severity="warning", today=state["today"],
+                   link_page="operations", reference=disruption["id"],
+                   key=f"{state['run_id']}:decision",
+                   title="Your decision is needed",
+                   body=(f"The crew has finished. The Manager recommends **{chosen['label']}** "
+                         f"({chosen['arrival_date']}, ₹{chosen['immediate_cost_inr']:,.0f}).\n\n"
+                         f"{recommendation['reason']}\n\nRisk agent's verdict: "
+                         f"{state.get('risk_verdict', 'NOT_RUN')}. Open Operations to approve "
+                         "or reject."))
             return {"options": options, "recommendation": recommendation,
                     "status": "AWAITING_APPROVAL",
                     "events": [_event("recommendation", recommendation=recommendation,
@@ -352,6 +418,12 @@ def build_crew(
                                      (disruption["id"],))
                 actions.log_event(conn, today, approver, status, disruption["id"],
                                   {"problem": problem} if problem else {})
+                notify(conn, agent="manager", severity="info", today=today,
+                       link_page="operations", reference=disruption["id"],
+                       key=f"{state['run_id']}:{status.lower()}",
+                       title=("Plan rejected, nothing changed" if status == "REJECTED"
+                              else "Decision refused, nothing changed"),
+                       body=problem or f"{approver} rejected the plan.")
                 return {"status": status, "execution": {"done": False, "problem": problem},
                         "events": [_event(status.lower(), problem=problem)]}
 
@@ -402,8 +474,18 @@ def build_crew(
                     "WHERE id = ?",
                     (status, option["kind"], result["id"], disruption["id"]),
                 )
+            impact = decision_impact(option, state["options"])
             actions.log_event(conn, today, MANAGER_ACTOR, "ACTION_VERIFIED", disruption["id"],
-                              {"action_ref": result["id"], **check})
+                              {"action_ref": result["id"], **check, "impact": impact})
+            notify(conn, agent="manager", severity="success", today=today,
+                   link_page="operations", reference=result["id"],
+                   key=f"{state['run_id']}:done",
+                   title=f"Done: {option['label']}",
+                   body=(f"Approved by **{approver}**. Record {result['id']} was created and "
+                         f"checked in the database. Due {option['arrival_date']}.\n\n"
+                         f"Customer delay avoided: {impact['customer_days_late_avoided']} day(s). "
+                         f"Saving compared with the cheapest on-time purchase: "
+                         f"₹{impact['saving_vs_cheapest_on_time_purchase_inr']:,.0f}."))
             return {
                 "status": status,
                 "execution": {"done": True, "option_id": option["id"], "ref": result["id"],

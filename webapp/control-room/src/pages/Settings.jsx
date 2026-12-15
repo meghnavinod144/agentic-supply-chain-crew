@@ -6,10 +6,21 @@ export default function Settings({ me, settings, updateSettings, refresh, crew }
   const [config, setConfig] = useState(null)
   const [confirming, setConfirming] = useState(false)
   const [message, setMessage] = useState('')
+  const [schedule, setSchedule] = useState(null)
 
   useEffect(() => {
     api.config().then(setConfig).catch(() => {})
+    api.reports({ period: 'none' }).then((body) => setSchedule(body.schedule)).catch(() => {})
   }, [])
+
+  async function changeSchedule(value) {
+    setSchedule(value)
+    try {
+      await api.setSchedule(value)
+    } catch (problem) {
+      setMessage(problem.message)
+    }
+  }
 
   const liveAllowed = !config || config.modes.includes('live')
 
@@ -60,6 +71,19 @@ export default function Settings({ me, settings, updateSettings, refresh, crew }
             : 'Instant and free. Scripted words; real data, calculations and approvals.'}
           {!liveAllowed && ' Live AI isn’t available on this site.'}
         </p>
+      </section>
+
+      <section className="card">
+        <h3>Manager's automatic report</h3>
+        <p className="muted small">The Manager gathers every agent's data and writes this report on its own.</p>
+        <div className="segmented" role="radiogroup" aria-label="Automatic report">
+          {[['weekly', 'Weekly'], ['monthly', 'Monthly'], ['yearly', 'Yearly']].map(([value, label]) => (
+            <button key={value} role="radio" aria-checked={schedule === value}
+              className={schedule === value ? 'on' : ''} onClick={() => changeSchedule(value)}>
+              {label}
+            </button>
+          ))}
+        </div>
       </section>
 
       <section className="card">

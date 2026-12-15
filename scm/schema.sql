@@ -187,6 +187,45 @@ CREATE TABLE IF NOT EXISTS disruptions (
     resolved_on     TEXT
 );
 
+-- Updates the crew sends to the person, through the Manager.
+CREATE TABLE IF NOT EXISTS notifications (
+    id          INTEGER PRIMARY KEY,
+    factory_day TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    agent       TEXT NOT NULL,
+    severity    TEXT NOT NULL CHECK (severity IN ('info', 'success', 'warning', 'critical')),
+    title       TEXT NOT NULL,
+    body        TEXT NOT NULL,
+    link_page   TEXT,
+    reference   TEXT,
+    dedupe_key  TEXT UNIQUE
+);
+
+-- Who has read which notification.
+CREATE TABLE IF NOT EXISTS notification_reads (
+    notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+    reader          TEXT NOT NULL,
+    PRIMARY KEY (notification_id, reader)
+);
+
+-- Weekly, monthly or yearly reports written by the Manager.
+CREATE TABLE IF NOT EXISTS reports (
+    id             INTEGER PRIMARY KEY,
+    period         TEXT NOT NULL CHECK (period IN ('weekly', 'monthly', 'yearly')),
+    start_date     TEXT NOT NULL,
+    end_date       TEXT NOT NULL,
+    created_at     TEXT NOT NULL,
+    summary        TEXT NOT NULL,
+    summary_source TEXT NOT NULL,
+    data           TEXT NOT NULL,
+    UNIQUE (period, start_date)
+);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
 -- A permanent record of every change the system makes.
 CREATE TABLE IF NOT EXISTS action_log (
     id        INTEGER PRIMARY KEY,

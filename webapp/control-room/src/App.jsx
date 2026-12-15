@@ -6,6 +6,8 @@ import Activity from './pages/Activity.jsx'
 import Agents from './pages/Agents.jsx'
 import Factory from './pages/Factory.jsx'
 import Home from './pages/Home.jsx'
+import Notifications from './pages/Notifications.jsx'
+import Reports from './pages/Reports.jsx'
 import Operations from './pages/Operations.jsx'
 import Settings from './pages/Settings.jsx'
 import SignIn from './pages/SignIn.jsx'
@@ -14,6 +16,8 @@ const PAGES = [
   { id: 'home', label: 'Home', icon: 'home', title: 'Home' },
   { id: 'agents', label: 'Agents', icon: 'chat', title: 'Talk to your crew' },
   { id: 'operations', label: 'Operations', icon: 'play', title: 'Operations' },
+  { id: 'notifications', label: 'Notifications', icon: 'bell', title: 'Notifications' },
+  { id: 'reports', label: 'Reports', icon: 'report', title: "Manager's reports" },
   { id: 'factory', label: 'Factory', icon: 'factory', title: 'Factory records' },
   { id: 'activity', label: 'Activity', icon: 'list', title: 'Activity log' },
   { id: 'settings', label: 'Settings', icon: 'settings', title: 'Settings' },
@@ -68,6 +72,18 @@ function Shell({ me, settings, updateSettings, onSignOut }) {
   const [runId, setRunId] = useState(() => remember.get('controlRoom.runId'))
   const [run, setRun] = useState(null)
   const [chats, setChats] = useState({})
+  const [unread, setUnread] = useState(0)
+
+  const checkUnread = useCallback(() => {
+    api.unread().then((body) => setUnread(body.unread)).catch(() => {})
+  }, [])
+
+  // The bell's count: checked when the app opens, every 30 seconds, and after crew runs.
+  useEffect(() => {
+    api.notifications().then((body) => setUnread(body.unread)).catch(() => {})
+    const timer = setInterval(checkUnread, 30000)
+    return () => clearInterval(timer)
+  }, [checkUnread])
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -108,6 +124,7 @@ function Shell({ me, settings, updateSettings, onSignOut }) {
         const latest = await api.run(runId)
         if (stopped) return
         setRun(latest)
+        checkUnread()
         if (latest.working) timer = setTimeout(check, POLL_MS)
         else refresh()
       } catch {
@@ -123,7 +140,7 @@ function Shell({ me, settings, updateSettings, onSignOut }) {
       stopped = true
       clearTimeout(timer)
     }
-  }, [runId, refresh])
+  }, [runId, refresh, checkUnread])
 
   const crew = {
     run,
@@ -145,7 +162,7 @@ function Shell({ me, settings, updateSettings, onSignOut }) {
   }
 
   const current = PAGES.find((item) => item.id === page)
-  const shared = { me, settings, updateSettings, overview, audit, refresh, crew, go }
+  const shared = { me, settings, updateSettings, overview, audit, refresh, crew, go, setUnread }
 
   return (
     <div className="shell">
@@ -170,6 +187,9 @@ function Shell({ me, settings, updateSettings, onSignOut }) {
               {item.id === 'operations' && run?.approval && (
                 <span className="dot" title="Waiting for your decision" />
               )}
+              {item.id === 'notifications' && unread > 0 && (
+                <span className="nav-count">{unread > 99 ? '99+' : unread}</span>
+              )}
             </a>
           ))}
         </nav>
@@ -191,6 +211,11 @@ function Shell({ me, settings, updateSettings, onSignOut }) {
         <header className="topbar">
           <h1>{current.title}</h1>
           <div className="topbar-right">
+            <button className="bell" onClick={() => go('notifications')}
+              aria-label={`Notifications, ${unread} unread`} title="Notifications">
+              <Icon name="bell" />
+              {unread > 0 && <span className="bell-count">{unread > 99 ? '99+' : unread}</span>}
+            </button>
             <span className="chip" title="All factory data is made up, and its date is simulated">
               Sample factory · {niceDate(overview?.today)}
             </span>
@@ -205,6 +230,8 @@ function Shell({ me, settings, updateSettings, onSignOut }) {
           {page === 'home' && <Home {...shared} />}
           {page === 'agents' && <Agents {...shared} chats={chats} setChats={setChats} />}
           {page === 'operations' && <Operations {...shared} />}
+          {page === 'notifications' && <Notifications {...shared} />}
+          {page === 'reports' && <Reports {...shared} />}
           {page === 'factory' && <Factory {...shared} />}
           {page === 'activity' && <Activity {...shared} />}
           {page === 'settings' && <Settings {...shared} />}

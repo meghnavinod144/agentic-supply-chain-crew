@@ -25,6 +25,15 @@ export const api = {
   logout: () => request('/api/logout', { method: 'POST' }),
   overview: () => request('/api/overview'),
   factory: () => request('/api/factory'),
+  notifications: () => request('/api/notifications'),
+  unread: () => request('/api/notifications/unread'),
+  markRead: (id) => request(`/api/notifications/${id}/read`, { method: 'POST' }),
+  markAllRead: () => request('/api/notifications/read-all', { method: 'POST' }),
+  reports: (filters) => request(`/api/reports?${new URLSearchParams(filters)}`),
+  report: (id) => request(`/api/reports/${id}`),
+  createReport: (body) => request('/api/reports', { method: 'POST', body: JSON.stringify(body) }),
+  setSchedule: (schedule) =>
+    request('/api/reports/schedule', { method: 'PUT', body: JSON.stringify({ schedule }) }),
   agents: () => request('/api/agents'),
   chat: (member, body) =>
     request(`/api/agents/${encodeURIComponent(member)}/chat`, {
