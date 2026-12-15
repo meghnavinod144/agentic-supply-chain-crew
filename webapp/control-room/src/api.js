@@ -41,7 +41,9 @@ export const api = {
       body: JSON.stringify(body),
     }),
   audit: () => request('/api/audit'),
-  startRun: (mode) => request('/api/runs', { method: 'POST', body: JSON.stringify({ mode }) }),
+  startRun: (mode, focus) =>
+    request('/api/runs', { method: 'POST', body: JSON.stringify({ mode, focus }) }),
+  problems: () => request('/api/problems'),
   run: (runId) => request(`/api/runs/${encodeURIComponent(runId)}`),
   decide: (runId, decision) =>
     request(`/api/runs/${encodeURIComponent(runId)}/decision`, {

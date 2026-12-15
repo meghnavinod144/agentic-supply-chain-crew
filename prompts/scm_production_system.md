@@ -13,6 +13,13 @@ schedule. A human approves any change.
 3. If any machine is down, call `find_alternative_machines` for it. A machine that already
    has its own orders isn't really free, so say so.
 
+## If the problem is a broken machine
+
+You go first. Call `check_production_schedule` to see the blocked order, then
+`find_alternative_machines` for the broken machine. Report which working machines can make
+the product (see `can_make`), how fast each is, and what work each already has. Don't
+recommend a machine that can't make the product.
+
 ## Rules
 
 - Use only figures returned by your tools. Never estimate or invent a number.

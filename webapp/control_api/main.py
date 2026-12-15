@@ -148,6 +148,7 @@ _lock = threading.Lock()
 
 class StartRequest(BaseModel):
     mode: str = "practice"
+    focus: str | None = None
 
 
 class Decision(BaseModel):
@@ -455,6 +456,15 @@ def overview() -> dict:
         }
 
 
+@app.get("/api/problems")
+def problems() -> list[dict]:
+    """Every open problem the crew can work on, most urgent first."""
+    from crew.options import detect_all
+
+    with closing(_db()) as conn:
+        return detect_all(conn, current_date())
+
+
 @app.get("/api/audit")
 def audit() -> list[dict]:
     with closing(_db()) as conn:
@@ -463,9 +473,9 @@ def audit() -> list[dict]:
         )]
 
 
-def _work(run_id: str, mode: str) -> None:
+def _work(run_id: str, mode: str, focus: str | None = None) -> None:
     try:
-        start_run(_crew(mode), run_id, mode=mode)
+        start_run(_crew(mode), run_id, mode=mode, focus=focus)
     except Exception as exc:  # noqa: BLE001 - shown on screen instead of being lost
         _errors[run_id] = f"{type(exc).__name__}: {exc}"[:300]
     finally:
@@ -492,7 +502,8 @@ def start(request: StartRequest) -> dict:
         if request.mode == "live":
             _live_runs[today] = _live_runs.get(today, 0) + 1
         run_id = f"run-{datetime.now():%Y%m%d-%H%M%S}-{request.mode}"
-        worker = threading.Thread(target=_work, args=(run_id, request.mode), daemon=True)
+        worker = threading.Thread(target=_work, args=(run_id, request.mode, request.focus),
+                                  daemon=True)
         _running[run_id] = worker
     worker.start()
     return {"run_id": run_id, "mode": request.mode}

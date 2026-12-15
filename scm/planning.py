@@ -95,6 +95,10 @@ def alternative_machines(conn: sqlite3.Connection, machine_id: str) -> list[dict
         (machine_id,),
     ))
     for machine in machines:
+        machine["can_make"] = [row[0] for row in conn.execute(
+            "SELECT product_id FROM machine_capabilities WHERE machine_id = ? ORDER BY 1",
+            (machine["machine_id"],),
+        )]
         machine["its_own_open_orders"] = [row[0] for row in conn.execute(
             "SELECT id FROM production_orders WHERE machine_id = ? AND status <> 'DONE'",
             (machine["machine_id"],),
@@ -103,6 +107,32 @@ def alternative_machines(conn: sqlite3.Connection, machine_id: str) -> list[dict
             math.ceil(remaining / machine["capacity_per_day"]) if remaining else None
         )
     return machines
+
+
+def machine_load_days(conn: sqlite3.Connection, machine_id: str) -> int:
+    """Days of work a machine already has, from its own unfinished orders."""
+    machine = conn.execute(
+        "SELECT capacity_per_day FROM machines WHERE id = ?", (machine_id,)
+    ).fetchone()
+    remaining = conn.execute(
+        """
+        SELECT COALESCE(SUM(qty - qty_done), 0) FROM production_orders
+        WHERE machine_id = ? AND status NOT IN ('DONE', 'BLOCKED')
+        """,
+        (machine_id,),
+    ).fetchone()[0]
+    return math.ceil(remaining / machine["capacity_per_day"]) if remaining else 0
+
+
+def machines_that_can_make(conn: sqlite3.Connection, product_id: str) -> list[dict]:
+    return _rows(conn.execute(
+        """
+        SELECT m.* FROM machines m
+        JOIN machine_capabilities c ON c.machine_id = m.id
+        WHERE c.product_id = ? ORDER BY m.id
+        """,
+        (product_id,),
+    ))
 
 
 def customer_delivery(

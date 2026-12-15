@@ -43,6 +43,7 @@ DEFAULT_CHECKPOINTS = ROOT / "data" / "crew_checkpoints.db"
 class CrewState(TypedDict, total=False):
     run_id: str
     mode: str
+    focus: str | None
     today: str
     disruption: dict | None
     visited: list[str]
@@ -81,7 +82,29 @@ def find_followup(report: str, sender: str) -> dict | None:
     return {"from": sender, "to": target, "question": match[2].strip()}
 
 
-def allowed_agents(visited: list[str], pending_question: dict | None) -> list[str]:
+def first_agent(disruption: dict | None) -> str:
+    """Who frames the problem: Production for a broken machine, Supplier otherwise."""
+    return "production" if disruption and disruption["kind"] == "MACHINE_DOWN" else FIRST
+
+
+def describe(disruption: dict) -> str:
+    """The problem in one paragraph, for the agents' requests."""
+    customers = ", ".join(disruption["customers_at_risk"]) or "none"
+    if disruption["kind"] == "MACHINE_DOWN":
+        return (f"Problem {disruption['id']}: {disruption['machine_name']} "
+                f"({disruption['reference']}) is down, so production order "
+                f"{disruption['production_order_id']} ({disruption['qty_remaining']} units of "
+                f"{disruption['product_id']}) is blocked. It is due {disruption['need_by']}. "
+                f"Customer orders at risk: {customers}.")
+    return (f"Problem {disruption['id']}: {disruption['supplier_name']} order "
+            f"{disruption['reference']} is {disruption['days_late']} days late. "
+            f"{disruption['warehouse_id']} is {disruption['shortage_qty']} units short of "
+            f"{disruption['material_id']}, needed by {disruption['need_by']}. "
+            f"Customer orders at risk: {customers}.")
+
+
+def allowed_agents(visited: list[str], pending_question: dict | None,
+                   first: str = FIRST) -> list[str]:
     """Which crew members may work next. These are rules, so they always hold:
 
     - The Supplier agent goes first, and the Risk agent always goes last.
@@ -89,9 +112,9 @@ def allowed_agents(visited: list[str], pending_question: dict | None) -> list[st
     - A question to a crew member who hasn't worked yet is answered next.
     When more than one is allowed, the Manager's AI chooses the order.
     """
-    if FIRST not in visited:
-        return [FIRST]
-    waiting = [name for name in MIDDLE if name not in visited]
+    if first not in visited:
+        return [first]
+    waiting = [name for name in CREW_ORDER if name not in visited and name != LAST]
     if pending_question and pending_question["to"] in waiting:
         return [pending_question["to"]]
     if waiting:
@@ -196,25 +219,29 @@ def check_decision(decision: dict, options: list[dict]) -> tuple[dict | None, st
 
 
 def decision_impact(option: dict, options: list[dict]) -> dict:
-    """What a decision achieved, compared with waiting and with buying.
+    """What a decision achieved, recorded at the time so reports can add it up later.
 
-    Recorded at the time of the decision, so reports can add it up later.
+    Saving: compared with the cheapest workable option of a different kind (for example,
+    a transfer compared with buying, or moving work compared with repairing first).
+    Delay avoided: compared with waiting, when waiting has a delivery date at all.
     """
-    def worst_delay(choice: dict | None) -> int:
-        return max((c["days_late"] or 0 for c in (choice or {}).get("customer_impact") or []),
-                   default=0)
+    def worst_delay(choice: dict | None) -> int | None:
+        impact = (choice or {}).get("customer_impact")
+        if impact is None:
+            return None
+        return max((c["days_late"] or 0 for c in impact), default=0)
 
     wait = next((o for o in options if o["id"] == "WAIT"), None)
-    on_time_buys = [o for o in options if o["kind"] == "BUY" and o["feasible"]]
-    cheapest_buy = min((o["immediate_cost_inr"] for o in on_time_buys), default=None)
-    saving = 0.0
-    if cheapest_buy is not None:
-        saving = max(0.0, cheapest_buy - option["immediate_cost_inr"])
+    alternatives = [o["immediate_cost_inr"] for o in options
+                    if o["feasible"] and o["kind"] not in (option["kind"], "WAIT")]
+    saving = max(0.0, min(alternatives) - option["immediate_cost_inr"]) if alternatives else 0.0
+    waited, chosen = worst_delay(wait), worst_delay(option)
     return {
         "option_id": option["id"],
         "cost_inr": option["immediate_cost_inr"],
-        "customer_days_late_avoided": max(0, worst_delay(wait) - worst_delay(option)),
-        "saving_vs_cheapest_on_time_purchase_inr": saving,
+        "customer_days_late_avoided": (max(0, waited - (chosen or 0))
+                                       if waited is not None else None),
+        "saving_vs_next_best_inr": saving,
     }
 
 
@@ -239,7 +266,7 @@ def build_crew(
         today = state.get("today") or current_date()
         conn = _conn()
         try:
-            disruption = detect_disruption(conn, today)
+            disruption = detect_disruption(conn, today, problem_id=state.get("focus"))
             if disruption is None:
                 return {"today": today, "disruption": None, "status": "NO_DISRUPTION",
                         "events": [_event("detected_nothing")]}
@@ -261,13 +288,11 @@ def build_crew(
             notify(conn, agent="manager", severity="critical", today=today,
                    link_page="operations", reference=disruption["id"],
                    key=f"{state['run_id']}:detected",
-                   title=f"Supply problem: {disruption['shortage_qty']} {disruption['material_id']} short",
-                   body=(f"**{disruption['supplier_name']}** order {disruption['reference']} is "
-                         f"{disruption['days_late']} days late, so {disruption['warehouse_id']} is "
-                         f"{disruption['shortage_qty']} units short, needed by "
-                         f"{disruption['need_by']}. Customer orders at risk: "
-                         f"{', '.join(disruption['customers_at_risk']) or 'none'}.\n\n"
-                         "The crew is investigating now."))
+                   title=(f"Machine problem: {disruption['title']}"
+                          if disruption["kind"] == "MACHINE_DOWN" else
+                          f"Supply problem: {disruption['shortage_qty']} "
+                          f"{disruption['material_id']} short"),
+                   body=describe(disruption) + "\n\nThe crew is investigating now.")
             return {
                 "today": today, "disruption": disruption, "visited": [], "reports": {},
                 "failed_agents": [], "pending_question": None, "risk_verdict": "NOT_RUN",
@@ -278,7 +303,8 @@ def build_crew(
             conn.close()
 
     def manager(state: CrewState) -> dict:
-        allowed = allowed_agents(state["visited"], state.get("pending_question"))
+        allowed = allowed_agents(state["visited"], state.get("pending_question"),
+                                 first_agent(state.get("disruption")))
         if not allowed:
             return {"next_agent": "plan", "events": [_event("route", to="plan", source="rule")]}
         name, source = choose_route(state, allowed, route, route_label)
@@ -289,12 +315,7 @@ def build_crew(
         def node(state: CrewState) -> dict:
             disruption = state["disruption"]
             question = state.get("pending_question")
-            parts = [
-                f"Problem: {disruption['supplier_name']} order {disruption['reference']} is "
-                f"{disruption['days_late']} days late. {disruption['warehouse_id']} is "
-                f"{disruption['shortage_qty']} units short of {disruption['material_id']}, "
-                f"needed by {disruption['need_by']}."
-            ]
+            parts = [describe(disruption)]
             for sender, report in state["reports"].items():
                 parts.append(f"Report from {sender}:\n{report[:REPORT_CHARS]}")
             if question and question["to"] == name:
@@ -447,7 +468,20 @@ def build_crew(
 
             key = f"{state['run_id']}:{option['id']}"
             try:
-                if option["kind"] == "TRANSFER":
+                if option["kind"] == "MOVE":
+                    result = actions.move_production(
+                        conn, production_order_id=disruption["production_order_id"],
+                        to_machine_id=option["source_id"], start_date=option["start_date"],
+                        finish_date=option["finish_date"], approved_by=approver,
+                        idempotency_key=key, today=today,
+                    )
+                elif option["kind"] == "REPAIR":
+                    result = actions.book_repair(
+                        conn, machine_id=option["source_id"], ready_date=option["start_date"],
+                        cost_inr=option["immediate_cost_inr"], approved_by=approver,
+                        idempotency_key=key, today=today,
+                    )
+                elif option["kind"] == "TRANSFER":
                     result = actions.transfer_stock(
                         conn, material_id=disruption["material_id"],
                         from_warehouse_id=option["source_id"],
@@ -483,9 +517,11 @@ def build_crew(
                    title=f"Done: {option['label']}",
                    body=(f"Approved by **{approver}**. Record {result['id']} was created and "
                          f"checked in the database. Due {option['arrival_date']}.\n\n"
-                         f"Customer delay avoided: {impact['customer_days_late_avoided']} day(s). "
-                         f"Saving compared with the cheapest on-time purchase: "
-                         f"₹{impact['saving_vs_cheapest_on_time_purchase_inr']:,.0f}."))
+                         + (f"Customer delay avoided: {impact['customer_days_late_avoided']} "
+                            "day(s). " if impact["customer_days_late_avoided"] is not None
+                            else "Without this, the customer order couldn't be delivered. ")
+                         + "Saving compared with the next best option: "
+                         f"₹{impact['saving_vs_next_best_inr']:,.0f}."))
             return {
                 "status": status,
                 "execution": {"done": True, "option_id": option["id"], "ref": result["id"],
@@ -534,8 +570,10 @@ def run_config(run_id: str) -> dict:
     return {"configurable": {"thread_id": run_id}}
 
 
-def start_run(graph, run_id: str, today: str | None = None, mode: str = "live") -> dict:
-    state = {"run_id": run_id, "mode": mode, "events": []}
+def start_run(graph, run_id: str, today: str | None = None, mode: str = "live",
+              focus: str | None = None) -> dict:
+    """Start the crew. focus picks a problem by id; otherwise the most urgent one is used."""
+    state = {"run_id": run_id, "mode": mode, "focus": focus, "events": []}
     if today:
         state["today"] = today
     return graph.invoke(state, run_config(run_id))

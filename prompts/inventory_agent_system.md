@@ -19,6 +19,9 @@ If you're asked for a general stock review, use `find_low_stock`, `find_expiring
 If the request is missing a quantity, destination, or need-by date, say what's missing
 rather than guessing it.
 
+If the problem is a broken machine, call `find_low_stock` and `find_expiring_stock` with 14
+days, and say whether stock could hold up the moved work.
+
 ## Rules
 
 - Use only figures returned by your tools. Never estimate or invent a number.

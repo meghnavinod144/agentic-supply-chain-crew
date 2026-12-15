@@ -81,6 +81,38 @@ export function percent(value) {
   return `${Math.round(value * 100)}%`
 }
 
+// One open problem, described the same way on every page.
+export function ProblemSummary({ problem }) {
+  if (problem.kind === 'MACHINE_DOWN') {
+    return (
+      <>
+        <p className="big"><strong>{problem.machine_name}</strong> is down, so order{' '}
+          {problem.production_order_id} is blocked.</p>
+        <div className="facts">
+          <span><strong>{problem.qty_remaining}</strong><small>units still to make</small></span>
+          <span><strong>{problem.product_id}</strong><small>product</small></span>
+          <span><strong>{niceDate(problem.need_by)}</strong><small>due</small></span>
+          <span><strong>{problem.customers_at_risk.join(', ') || '—'}</strong><small>customer orders at risk</small></span>
+        </div>
+      </>
+    )
+  }
+  return (
+    <>
+      <p className="big"><strong>{problem.supplier_name}</strong> order {problem.reference} is{' '}
+        {problem.days_late} days late.</p>
+      <div className="facts">
+        <span><strong>{problem.shortage_qty}</strong><small>units short</small></span>
+        <span><strong>{problem.material_id}</strong><small>material</small></span>
+        <span><strong>{niceDate(problem.need_by)}</strong><small>needed by</small></span>
+        <span><strong>{problem.customers_at_risk.join(', ') || '—'}</strong><small>customer orders at risk</small></span>
+      </div>
+    </>
+  )
+}
+
+export const KIND_LABEL = { SUPPLIER_DELAY: 'Late supplier', MACHINE_DOWN: 'Machine down' }
+
 export function EmptyState({ title, text, action }) {
   return (
     <div className="empty">

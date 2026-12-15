@@ -1,5 +1,7 @@
 import { CREW, STATUS_TEXT } from '../crew.js'
-import { Avatar, Badge, Icon, niceDate } from '../ui.jsx'
+import { useEffect, useState } from 'react'
+import { api } from '../api.js'
+import { Avatar, Badge, Icon, KIND_LABEL, niceDate } from '../ui.jsx'
 
 function greeting() {
   const hour = new Date().getHours()
@@ -9,10 +11,15 @@ function greeting() {
 }
 
 export default function Home({ me, overview, audit, crew, go }) {
+  const [problems, setProblems] = useState([])
+
+  useEffect(() => {
+    api.problems().then(setProblems).catch(() => {})
+  }, [overview])
+
   if (!overview) return <p className="muted">Loading the factory…</p>
   const firstName = (me.name || '').split(' ')[0]
   const open = overview.disruptions.filter((d) => d.status !== 'RESOLVED')
-  const late = overview.late_orders[0]
   const tiles = [
     { label: 'Late supplier orders', value: overview.late_orders.length, page: 'factory' },
     { label: 'Open problems', value: open.length, page: 'operations' },
@@ -80,25 +87,25 @@ export default function Home({ me, overview, audit, crew, go }) {
       <div className="grid-2">
         <section className="card">
           <div className="card-head">
-            <h3>Supply problem</h3>
+            <h3>Open problems</h3>
             {run && <Badge tone={run.approval ? 'warn' : 'info'}>{STATUS_TEXT[run.status] ?? run.status}</Badge>}
           </div>
-          {late ? (
+          {problems.length ? (
             <>
-              <p className="big">
-                <strong>{late.supplier_name}</strong> order {late.id} is{' '}
-                <strong>{Math.round(late.days_late)} days late</strong>.
-              </p>
-              <p className="muted">
-                {late.qty} units of {late.material_id} for {late.warehouse_id}. The crew can work out
-                what this affects and how to fix it.
-              </p>
+              <ul className="problem-mini">
+                {problems.map((problem) => (
+                  <li key={problem.id}>
+                    <Badge tone={problem.kind === 'MACHINE_DOWN' ? 'bad' : 'warn'}>{KIND_LABEL[problem.kind]}</Badge>
+                    <span>{problem.title}</span>
+                  </li>
+                ))}
+              </ul>
               <button className="primary" onClick={() => go('operations')}>
-                {run?.approval ? 'Review the decision' : 'Open Operations'} <Icon name="arrow" />
+                {run?.approval ? 'Review the decision' : 'Choose one for the crew'} <Icon name="arrow" />
               </button>
             </>
           ) : (
-            <p className="muted">No supplier orders are late. Nothing needs the crew right now.</p>
+            <p className="muted">No open problems. Nothing needs the crew right now.</p>
           )}
         </section>
 

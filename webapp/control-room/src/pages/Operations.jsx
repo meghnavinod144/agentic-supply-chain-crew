@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../api.js'
 import { CREW, STATUS_TEXT, crewStatus, findEvent } from '../crew.js'
-import { Avatar, Badge, EmptyState, Icon, RichText, niceDate, rupees } from '../ui.jsx'
+import { Avatar, Badge, EmptyState, Icon, KIND_LABEL, ProblemSummary, RichText, niceDate, rupees } from '../ui.jsx'
 
 const STEPS = ['Detect', 'Investigate', 'Decide', 'Act']
 
@@ -20,11 +20,17 @@ export default function Operations({ me, settings, crew, refresh, go }) {
   const step = stepOf(run)
   const detected = findEvent(run, 'detected')?.disruption
 
-  async function start() {
+  const [problems, setProblems] = useState(null)
+
+  useEffect(() => {
+    if (!run?.working) api.problems().then(setProblems).catch(() => setProblems([]))
+  }, [run?.working, run?.status])
+
+  async function start(focus) {
     setError('')
     setStarting(true)
     try {
-      await crew.start()
+      await crew.start(focus)
     } catch (problem) {
       setError(problem.message)
     } finally {
@@ -61,30 +67,45 @@ export default function Operations({ me, settings, crew, refresh, go }) {
       {error && <p className="alert" role="alert">{error}</p>}
       {run?.error && <p className="alert">The run stopped: {run.error}</p>}
 
-      {!run ? (
+      {!run?.working && (!run || !run.approval) && (
         <section className="card">
-          <EmptyState
-            title="Ready when you are"
-            text="The crew will look for late supplier orders, work out what they affect, and bring you the options. Nothing changes until you approve."
-            action={<button className="primary" onClick={start} disabled={starting}><Icon name="play" /> Run the crew</button>}
-          />
+          <div className="card-head">
+            <div>
+              <h3>Open problems</h3>
+              <p className="muted small">Choose a problem for the crew. Nothing changes until you approve.</p>
+            </div>
+          </div>
+          {problems === null ? <p className="muted">Looking for problems…</p> : problems.length === 0 ? (
+            <EmptyState title="No open problems" text="The crew found nothing to fix right now." />
+          ) : (
+            <div className="problem-list">
+              {problems.map((problem) => (
+                <div className="problem-row" key={problem.id}>
+                  <div>
+                    <Badge tone={problem.kind === 'MACHINE_DOWN' ? 'bad' : 'warn'}>{KIND_LABEL[problem.kind]}</Badge>
+                    <strong className="block">{problem.title}</strong>
+                    <small className="muted">
+                      {problem.id} · {problem.kind === 'MACHINE_DOWN' ? 'due' : 'needed by'} {niceDate(problem.need_by)}
+                      {problem.customers_at_risk.length > 0 && ` · customer ${problem.customers_at_risk.join(', ')}`}
+                    </small>
+                  </div>
+                  <button className="primary" onClick={() => start(problem.id)} disabled={starting}>
+                    <Icon name="play" /> Run the crew on this
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
-      ) : (
+      )}
+
+      {run && (
         <div className="ops-grid">
           <div className="stack">
             {detected && (
               <section className="card problem">
-                <span className="eyebrow">Problem found</span>
-                <p className="big">
-                  <strong>{detected.supplier_name}</strong> order {detected.reference} is{' '}
-                  {detected.days_late} days late.
-                </p>
-                <div className="facts">
-                  <span><strong>{detected.shortage_qty}</strong><small>units short</small></span>
-                  <span><strong>{detected.material_id}</strong><small>material</small></span>
-                  <span><strong>{niceDate(detected.need_by)}</strong><small>needed by</small></span>
-                  <span><strong>{detected.customers_at_risk.join(', ') || '—'}</strong><small>customer orders at risk</small></span>
-                </div>
+                <span className="eyebrow">Problem the crew is working on · {KIND_LABEL[detected.kind]}</span>
+                <ProblemSummary problem={detected} />
               </section>
             )}
             <CrewProgress run={run} />
@@ -123,6 +144,11 @@ function CrewProgress({ run }) {
   )
   const how = { ai: "Manager's AI chose", practice: 'Practice mode chose', rule: 'Rule', rule_fallback: 'Rule (AI unusable)' }
   const labels = { waiting: 'Waiting', working: 'Working…', done: 'Done', failed: 'Failed' }
+  // Show the crew in the order they worked; those still waiting come after.
+  const order = (id) => {
+    const index = run.visited.indexOf(id)
+    return index === -1 ? 100 + CREW.findIndex((m) => m.id === id) : index
+  }
 
   return (
     <section className="card">
@@ -131,7 +157,7 @@ function CrewProgress({ run }) {
         <span className="muted small">{run.visited.length} of {CREW.length} reported</span>
       </div>
       <ol className="crew-progress">
-        {CREW.map((member) => {
+        {[...CREW].sort((a, b) => order(a.id) - order(b.id)).map((member) => {
           const report = reports[member.id]
           const route = routes[member.id]
           return (
@@ -220,7 +246,7 @@ function Decision({ run, me, onDecided }) {
                 <span className="price">{rupees(option.immediate_cost_inr)}</span>
               </div>
               <p className="muted small">
-                Arrives {niceDate(option.arrival_date)}
+                {option.arrival_date ? `${['MOVE', 'REPAIR'].includes(option.kind) ? 'Finished by' : 'Arrives'} ${niceDate(option.arrival_date)}` : 'No date'}
                 {option.customer_impact?.map((c) => (
                   <span key={c.sales_order_id}> · {c.customer_name}: {c.days_late ? `${c.days_late} day late` : 'on time'}</span>
                 ))}
@@ -279,12 +305,14 @@ function Outcome({ run, detected, onChecked }) {
   return (
     <section className="card">
       <span className="eyebrow">Done</span>
-      <h3>{run.execution.option_id.replace(':', ' from ').replace('TRANSFER', 'Transfer').replace('BUY', 'Buy')}</h3>
+      <h3>{(findEvent(run, 'recommendation')?.options ?? []).find((o) => o.id === run.execution.option_id)?.label ?? run.execution.option_id}</h3>
       <div className="facts">
         <span><strong>{run.execution.ref}</strong><small>record</small></span>
         <span><strong>{run.execution.approver}</strong><small>approved by</small></span>
-        <span><strong>{niceDate(run.execution.arrival_date)}</strong><small>due</small></span>
-        <span><strong>{run.verification?.shortage_now}</strong><small>shortage now</small></span>
+        <span><strong>{niceDate(run.execution.arrival_date)}</strong><small>due by</small></span>
+        {run.verification?.shortage_now != null && (
+          <span><strong>{run.verification.shortage_now}</strong><small>shortage now</small></span>
+        )}
       </div>
       <p className="muted small">
         Checked in the database: record {run.verification?.record_found ? 'found' : 'not found'}.

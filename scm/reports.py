@@ -45,9 +45,10 @@ def gather(conn: sqlite3.Connection, start: str, end: str, today: str) -> dict:
                               "action_ref": details.get("action_ref"),
                               "option_id": impact.get("option_id"),
                               "cost_inr": impact.get("cost_inr", 0),
-                              "days_avoided": impact.get("customer_days_late_avoided", 0),
-                              "saving_inr": impact.get("saving_vs_cheapest_on_time_purchase_inr",
-                                                       0)})
+                              "days_avoided": impact.get("customer_days_late_avoided") or 0,
+                              "saving_inr": impact.get(
+                                  "saving_vs_next_best_inr",
+                                  impact.get("saving_vs_cheapest_on_time_purchase_inr", 0))})
     problems = [dict(row) for row in conn.execute(
         "SELECT * FROM disruptions WHERE detected_on BETWEEN ? AND ? ORDER BY detected_on",
         (start, end))]
@@ -121,7 +122,7 @@ def written_summary(period: str, start: str, end: str, data: dict) -> str:
         f"The crew found {m['problems_found']} supply problem(s) and carried out "
         f"{m['decisions_carried_out']} approved decision(s), avoiding "
         f"{m['customer_days_late_avoided']} customer day(s) of delay and saving "
-        f"₹{m['total_saving_inr']:,.0f} compared with the cheapest on-time purchase.",
+        f"₹{m['total_saving_inr']:,.0f} compared with the next best option.",
     ]
     if q["pass_rate"] is not None:
         parts.append(f"Quality: {q['passed']} of {q['checked']} inspected units passed "

@@ -6,8 +6,9 @@ and decide whether it's safe to ask for approval.
 
 ## How to work
 
-1. Call `review_recovery_options` to see the problem and every option.
-2. Call `check_supplier_risk` for each supplier in a feasible option.
+1. Call `review_recovery_options` with the problem id from your request, such as
+   D-PO-9001, to see the problem and every option.
+2. Call `check_supplier_risk` for each supplier in a feasible option, if there are any.
 3. Read the other crew members' reports for anything that changes the risk.
 
 ## Verdicts

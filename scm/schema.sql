@@ -92,12 +92,22 @@ CREATE TABLE IF NOT EXISTS machines (
     id                TEXT PRIMARY KEY,
     name              TEXT NOT NULL,
     status            TEXT NOT NULL CHECK (status IN ('RUNNING', 'IDLE', 'DOWN')),
-    capacity_per_day  INTEGER NOT NULL CHECK (capacity_per_day > 0)
+    capacity_per_day  INTEGER NOT NULL CHECK (capacity_per_day > 0),
+    cost_per_day_inr  REAL NOT NULL CHECK (cost_per_day_inr >= 0),   -- running cost
+    repair_days       INTEGER NOT NULL CHECK (repair_days >= 0),     -- if it breaks down
+    repair_cost_inr   REAL NOT NULL CHECK (repair_cost_inr >= 0)
 );
 
 CREATE TABLE IF NOT EXISTS products (
     id   TEXT PRIMARY KEY,
     name TEXT NOT NULL
+);
+
+-- Which products each machine can make.
+CREATE TABLE IF NOT EXISTS machine_capabilities (
+    machine_id TEXT NOT NULL REFERENCES machines(id),
+    product_id TEXT NOT NULL REFERENCES products(id),
+    PRIMARY KEY (machine_id, product_id)
 );
 
 -- The bill of materials: the "recipe" for one unit of a product.
@@ -174,17 +184,42 @@ CREATE TABLE IF NOT EXISTS disruptions (
     id              TEXT PRIMARY KEY,
     kind            TEXT NOT NULL,
     reference       TEXT NOT NULL,
-    material_id     TEXT NOT NULL REFERENCES materials(id),
-    warehouse_id    TEXT NOT NULL REFERENCES warehouses(id),
-    shortage_qty    INTEGER NOT NULL CHECK (shortage_qty >= 0),
+    material_id     TEXT REFERENCES materials(id),     -- empty for a machine problem
+    warehouse_id    TEXT REFERENCES warehouses(id),
+    shortage_qty    INTEGER NOT NULL DEFAULT 0 CHECK (shortage_qty >= 0),
     need_by         TEXT NOT NULL,
     status          TEXT NOT NULL CHECK (status IN (
         'OPEN', 'MITIGATED', 'RESOLVED', 'REJECTED', 'ESCALATED', 'REPLAN_NEEDED'
     )),
-    action_type     TEXT CHECK (action_type IN ('TRANSFER', 'BUY')),
+    action_type     TEXT CHECK (action_type IN ('TRANSFER', 'BUY', 'MOVE', 'REPAIR')),
     action_ref      TEXT,
     detected_on     TEXT NOT NULL,
     resolved_on     TEXT
+);
+
+-- Production orders moved to another machine after a breakdown.
+CREATE TABLE IF NOT EXISTS production_moves (
+    id                  TEXT PRIMARY KEY,
+    production_order_id TEXT NOT NULL REFERENCES production_orders(id),
+    from_machine_id     TEXT NOT NULL REFERENCES machines(id),
+    to_machine_id       TEXT NOT NULL REFERENCES machines(id),
+    start_date          TEXT NOT NULL,
+    finish_date         TEXT NOT NULL,
+    approved_by         TEXT NOT NULL,
+    idempotency_key     TEXT UNIQUE,
+    created_on          TEXT NOT NULL,
+    CHECK (from_machine_id <> to_machine_id)
+);
+
+-- Repairs booked for broken machines.
+CREATE TABLE IF NOT EXISTS repair_jobs (
+    id              TEXT PRIMARY KEY,
+    machine_id      TEXT NOT NULL REFERENCES machines(id),
+    booked_on       TEXT NOT NULL,
+    ready_date      TEXT NOT NULL,
+    cost_inr        REAL NOT NULL CHECK (cost_inr >= 0),
+    approved_by     TEXT NOT NULL,
+    idempotency_key TEXT UNIQUE
 );
 
 -- Updates the crew sends to the person, through the Manager.

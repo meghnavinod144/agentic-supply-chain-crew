@@ -107,13 +107,13 @@ def test_the_late_supplier_is_detected_with_its_impact(factory):
 
 def test_a_late_order_with_no_shortage_is_not_a_disruption(factory):
     factory.execute("UPDATE inventory_lots SET qty = 100 WHERE lot_code = 'ST-2201'")
-    assert detect_disruption(factory, TODAY) is None
+    assert detect_disruption(factory, TODAY, kind="SUPPLIER_DELAY") is None
 
 
 def test_a_late_order_that_still_arrives_in_time_is_not_a_disruption(factory):
     factory.execute("UPDATE purchase_orders SET expected_date = '2026-11-13' WHERE id = 'PO-9001'")
     factory.execute("UPDATE purchase_orders SET promised_date = '2026-11-12' WHERE id = 'PO-9001'")
-    assert detect_disruption(factory, TODAY) is None
+    assert detect_disruption(factory, TODAY, kind="SUPPLIER_DELAY") is None
 
 
 def test_options_are_ranked_and_explained(factory):
@@ -355,7 +355,11 @@ def test_receiving_goods_adds_stock_once_and_needs_a_name(factory):
 def test_once_fixed_the_same_problem_is_not_raised_again(factory, crew):
     start_run(crew, RUN)
     submit_decision(crew, RUN, _approve())
-    assert start_run(crew, "run-2")["status"] == "NO_DISRUPTION"
+    second = start_run(crew, "run-2")
+    assert second["disruption"]["id"] != "D-PO-9001"  # the machine breakdown is next
+    factory.execute("UPDATE machines SET status = 'RUNNING' WHERE id = 'MC-2'")
+    factory.commit()
+    assert start_run(crew, "run-3")["status"] == "NO_DISRUPTION"
 
 
 def test_the_record_shows_who_did_what(factory, crew):

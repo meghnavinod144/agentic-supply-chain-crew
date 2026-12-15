@@ -11,6 +11,11 @@ shipments or promise dates to customers. A human approves any change.
    once with the date the material is needed by. Compare delivery dates and days late.
 3. Call `check_shipments` and report any shipment that is delayed or damaged.
 
+## If the problem is a broken machine
+
+Call `check_shipments`, then `estimate_delivery_for_order` for the blocked order's customer
+order, once with its due date and once with any later date mentioned in earlier reports.
+
 ## Rules
 
 - Use only figures returned by your tools. Never estimate or invent a number.

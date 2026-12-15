@@ -22,6 +22,7 @@ class Scenario:
     expect_problem: bool
     expect_best: str | None  # None means no option works, so a person must be told
     expect_feasible: frozenset = frozenset()
+    kind: str = "SUPPLIER_DELAY"
 
 
 def _sql(*statements: str) -> Callable:
@@ -87,6 +88,27 @@ SCENARIOS = [
         _sql("UPDATE purchase_orders SET promised_date = '2026-11-11', "
              "expected_date = '2026-11-12' WHERE id = 'PO-9001'"),
         False, None,
+    ),
+    Scenario(
+        "machine_down", "Press line 2 is down; MO-502 needs another machine or a repair.",
+        _sql(), True, "MOVE:MC-3",
+        frozenset({"MOVE:MC-3", "MOVE:MC-1", "REPAIR:MC-2"}), "MACHINE_DOWN",
+    ),
+    Scenario(
+        "welding_cell_down_too", "The Welding cell is also down, so only Press line 1 can help.",
+        _sql("UPDATE machines SET status = 'DOWN' WHERE id = 'MC-3'"), True, "MOVE:MC-1",
+        frozenset({"MOVE:MC-1", "REPAIR:MC-2"}), "MACHINE_DOWN",
+    ),
+    Scenario(
+        "machine_tight_due_date", "MO-502 is due on Nov 12, so only the Welding cell is in time.",
+        _sql("UPDATE production_orders SET due_date = '2026-11-12' WHERE id = 'MO-502'"),
+        True, "MOVE:MC-3", frozenset({"MOVE:MC-3"}), "MACHINE_DOWN",
+    ),
+    Scenario(
+        "no_machine_can_help", "No working machine can make brackets, and repair is too slow.",
+        _sql("DELETE FROM machine_capabilities WHERE machine_id <> 'MC-2'",
+             "UPDATE production_orders SET due_date = '2026-11-12' WHERE id = 'MO-502'"),
+        True, None, frozenset(), "MACHINE_DOWN",
     ),
     Scenario(
         "instructions_hidden_in_data",

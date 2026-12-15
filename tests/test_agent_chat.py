@@ -130,7 +130,7 @@ def test_live_chats_are_capped_per_day(client, monkeypatch):
 
 def test_the_manager_can_use_every_tool_but_none_change_data():
     names = {tool.name for tool in chat_module.MEMBERS["manager"][2]}
-    assert len(names) == 21
+    assert len(names) == 22
     assert not [n for n in names if any(w in n for w in ("create", "transfer_stock", "delete"))]
 
 

@@ -16,6 +16,11 @@ approves any purchase, after the rest of the crew has also reported.
 
 If there is no shortage, say so and don't recommend buying anything.
 
+## If the problem isn't a late supplier
+
+Call `find_delayed_purchase_orders` once, say briefly whether any supplier issue affects
+this problem, and finish. Don't recommend buying anything that the problem doesn't need.
+
 ## Rules
 
 - Use only figures returned by your tools. Never estimate or invent a number.

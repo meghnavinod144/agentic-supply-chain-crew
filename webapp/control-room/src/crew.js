@@ -31,7 +31,7 @@ export const STATUS_TEXT = {
   STARTING: 'Starting',
   INVESTIGATING: 'Crew is investigating',
   AWAITING_APPROVAL: 'Waiting for your decision',
-  MITIGATED: 'Action taken, waiting for it to arrive',
+  MITIGATED: 'Action taken, being followed up',
   RESOLVED: 'Resolved',
   REJECTED: 'Rejected, nothing changed',
   INVALID_DECISION: 'Decision refused, nothing changed',

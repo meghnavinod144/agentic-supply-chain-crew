@@ -51,4 +51,18 @@ def estimate_customer_delivery(
         }
 
 
-LOGISTICS_TOOLS = [check_shipments, find_customer_orders_at_risk, estimate_customer_delivery]
+@tool
+def estimate_delivery_for_order(sales_order_id: str, ready_date: str) -> dict:
+    """Work out when a customer receives an order that's ready to ship on ready_date (such
+    as 2026-11-15), and how many days late that is. Use it for a broken-machine problem,
+    with each possible finish date."""
+    with closing(read_only_connection()) as conn:
+        try:
+            date.fromisoformat(ready_date)
+            return planning.customer_delivery(conn, sales_order_id, ready_date)
+        except ValueError as exc:
+            return {"error": str(exc) if "Unknown" in str(exc) else f"Not a date: {ready_date}"}
+
+
+LOGISTICS_TOOLS = [check_shipments, find_customer_orders_at_risk, estimate_customer_delivery,
+                   estimate_delivery_for_order]

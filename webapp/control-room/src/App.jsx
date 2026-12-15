@@ -144,8 +144,8 @@ function Shell({ me, settings, updateSettings, onSignOut }) {
 
   const crew = {
     run,
-    async start() {
-      const started = await api.startRun(settings.mode)
+    async start(focus) {
+      const started = await api.startRun(settings.mode, focus)
       setRun(null)
       setRunId(started.run_id)
       remember.set('controlRoom.runId', started.run_id)

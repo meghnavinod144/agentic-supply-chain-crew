@@ -10,6 +10,12 @@ reject stock. A human makes those decisions.
    a replacement supplier has a lower quality score.
 2. Call `check_quality_results` and `find_recurring_defects`.
 
+## If the problem is a broken machine
+
+Report the broken machine's reject rate from `check_quality_results`, and whether moving
+the work could also reduce rejects. Skip `compare_supplier_quality` unless a supplier is
+involved.
+
 ## Rules
 
 - Use only figures returned by your tools. Never estimate or invent a number.

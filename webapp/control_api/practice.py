@@ -22,9 +22,24 @@ REPORTS = {
 }
 
 
+MACHINE_REPORTS = {
+    "production": (
+        "**Problem:** Press line 2 is down, so MO-502 (40 brackets) is blocked.\n"
+        "**Options:** the Welding cell (idle, 15 a day) and Press line 1 (busy with MO-501 "
+        "first) can both make brackets."
+    ),
+    "supplier": "**Supplier view:** no supplier issue affects this machine problem.",
+    "inventory": "**Stock:** materials for MO-502 are in stock; bolts are low.",
+    "logistics": "**Customer:** Deccan Tools' SO-1043 is on time if MO-502 finishes by Nov 23.",
+    "quality": "**Quality:** MO-502 had 20% rejects on Press line 2; moving it may help.",
+    "risk": "**Biggest risk:** the Welding cell is slower than Press line 2.\nVERDICT: PROCEED",
+}
+
+
 def _member(name: str):
     def run(request: str) -> dict:
-        return {"report": f"{TAG}\n{REPORTS[name]}", "tool_calls": []}
+        scripted = MACHINE_REPORTS if " is down, so production order " in request else REPORTS
+        return {"report": f"{TAG}\n{scripted[name]}", "tool_calls": []}
     return run
 
 

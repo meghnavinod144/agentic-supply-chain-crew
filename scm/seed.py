@@ -67,13 +67,19 @@ SEED_DATA: dict[str, list[tuple]] = {
          "2026-11-13", "2026-11-13", None, "Priya Rao", None),
     ],
     "machines": [
-        ("MC-1", "Press line 1", "RUNNING", 25),
-        ("MC-2", "Press line 2", "DOWN", 20),
-        ("MC-3", "Welding cell", "IDLE", 15),
+        ("MC-1", "Press line 1", "RUNNING", 25, 12000.0, 4, 50000.0),
+        ("MC-2", "Press line 2", "DOWN", 20, 11000.0, 6, 45000.0),
+        ("MC-3", "Welding cell", "IDLE", 15, 7000.0, 3, 30000.0),
     ],
     "products": [
         ("P-FRAME", "Steel frame"),
         ("P-BRACKET", "Aluminium bracket"),
+    ],
+    "machine_capabilities": [
+        ("MC-1", "P-FRAME"),
+        ("MC-1", "P-BRACKET"),
+        ("MC-2", "P-BRACKET"),
+        ("MC-3", "P-BRACKET"),
     ],
     "bom_lines": [
         ("P-FRAME", "M-STEEL", 1),
@@ -134,7 +140,8 @@ def seed(conn: sqlite3.Connection) -> None:
     conn.execute("PRAGMA foreign_keys = ON")
     init_db(conn)
     with conn:
-        for table in ["action_log", "disruptions", "stock_transfers", *reversed(TABLE_ORDER)]:
+        for table in ["action_log", "disruptions", "stock_transfers", "production_moves",
+                      "repair_jobs", *reversed(TABLE_ORDER)]:
             conn.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed table names only
         for table in TABLE_ORDER:
             rows = SEED_DATA[table]

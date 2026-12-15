@@ -426,3 +426,10 @@ select { font: inherit; color: var(--text); border: 1px solid var(--line-strong)
   .reports-grid { display: block; }
   .kpis span, .report-section { background: #f4f4f4; }
 }
+
+/* Open problems */
+.problem-list { display: flex; flex-direction: column; gap: 10px; }
+.problem-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel-soft); flex-wrap: wrap; }
+.problem-row strong { margin: 6px 0 2px; }
+.problem-mini { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.problem-mini li { display: flex; gap: 10px; align-items: center; font-size: 14px; }

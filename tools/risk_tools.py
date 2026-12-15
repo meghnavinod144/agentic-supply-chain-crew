@@ -12,12 +12,13 @@ from .scm_access import current_date, read_only_connection
 
 
 @tool
-def review_recovery_options() -> dict:
-    """Show the current supply problem and every recovery option, with cost, arrival,
-    customer delivery dates, side effects and risk warnings, all calculated by code."""
+def review_recovery_options(problem_id: str = "") -> dict:
+    """Show a problem and every recovery option, with cost, dates, customer delivery dates,
+    side effects and risk warnings, all calculated by code. Pass the problem id from your
+    request, such as D-PO-9001; without one, the most urgent problem is shown."""
     with closing(read_only_connection()) as conn:
         today = current_date()
-        disruption = detect_disruption(conn, today)
+        disruption = detect_disruption(conn, today, problem_id=problem_id or None)
         if disruption is None:
             return {"disruption": None, "options": []}
         return {"disruption": disruption, "options": build_options(conn, disruption, today)}

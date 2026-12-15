@@ -223,3 +223,104 @@ def transfer_stock(
         })
         row = conn.execute("SELECT * FROM stock_transfers WHERE id = ?", (transfer_id,)).fetchone()
         return {**dict(row), "replayed": False}
+
+
+def move_production(
+    conn: sqlite3.Connection,
+    *,
+    production_order_id: str,
+    to_machine_id: str,
+    start_date: str,
+    finish_date: str,
+    approved_by: str,
+    idempotency_key: str,
+    today: str,
+) -> dict:
+    """Move a production order to another machine that can make the product and works."""
+    approver = _require_approver(approved_by)
+    with conn:
+        existing = conn.execute(
+            "SELECT * FROM production_moves WHERE idempotency_key = ?", (idempotency_key,)
+        ).fetchone()
+        if existing:
+            return {**dict(existing), "replayed": True}
+        order = conn.execute(
+            "SELECT * FROM production_orders WHERE id = ?", (production_order_id,)
+        ).fetchone()
+        if order is None or order["status"] == "DONE":
+            raise ActionRejected(f"{production_order_id} isn't an unfinished production order.")
+        machine = conn.execute(
+            """
+            SELECT m.status FROM machines m
+            JOIN machine_capabilities c ON c.machine_id = m.id
+            WHERE m.id = ? AND c.product_id = ?
+            """,
+            (to_machine_id, order["product_id"]),
+        ).fetchone()
+        if machine is None:
+            raise ActionRejected(f"{to_machine_id} can't make {order['product_id']}.")
+        if machine["status"] == "DOWN":
+            raise ActionRejected(f"{to_machine_id} is down.")
+        if to_machine_id == order["machine_id"]:
+            raise ActionRejected(f"{production_order_id} is already on {to_machine_id}.")
+
+        count = conn.execute("SELECT COUNT(*) FROM production_moves").fetchone()[0]
+        move_id = f"MV-{2001 + count}"
+        conn.execute(
+            "UPDATE production_orders SET machine_id = ?, start_date = ?, status = 'PLANNED' "
+            "WHERE id = ?",
+            (to_machine_id, start_date, production_order_id),
+        )
+        conn.execute(
+            """
+            INSERT INTO production_moves (id, production_order_id, from_machine_id,
+                to_machine_id, start_date, finish_date, approved_by, idempotency_key, created_on)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (move_id, production_order_id, order["machine_id"], to_machine_id, start_date,
+             finish_date, approver, idempotency_key, today),
+        )
+        _log(conn, today, approver, "MOVE_PRODUCTION", move_id, {
+            "production_order_id": production_order_id, "from": order["machine_id"],
+            "to": to_machine_id, "start": start_date, "finish": finish_date,
+        })
+        row = conn.execute("SELECT * FROM production_moves WHERE id = ?", (move_id,)).fetchone()
+        return {**dict(row), "replayed": False}
+
+
+def book_repair(
+    conn: sqlite3.Connection,
+    *,
+    machine_id: str,
+    ready_date: str,
+    cost_inr: float,
+    approved_by: str,
+    idempotency_key: str,
+    today: str,
+) -> dict:
+    """Book a repair. The machine stays down until the repair's ready date."""
+    approver = _require_approver(approved_by)
+    with conn:
+        existing = conn.execute(
+            "SELECT * FROM repair_jobs WHERE idempotency_key = ?", (idempotency_key,)
+        ).fetchone()
+        if existing:
+            return {**dict(existing), "replayed": True}
+        machine = conn.execute("SELECT status FROM machines WHERE id = ?",
+                               (machine_id,)).fetchone()
+        if machine is None or machine["status"] != "DOWN":
+            raise ActionRejected(f"{machine_id} isn't a machine that's down.")
+        count = conn.execute("SELECT COUNT(*) FROM repair_jobs").fetchone()[0]
+        job_id = f"RJ-{3001 + count}"
+        conn.execute(
+            """
+            INSERT INTO repair_jobs (id, machine_id, booked_on, ready_date, cost_inr,
+                                     approved_by, idempotency_key)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (job_id, machine_id, today, ready_date, cost_inr, approver, idempotency_key),
+        )
+        _log(conn, today, approver, "BOOK_REPAIR", job_id,
+             {"machine_id": machine_id, "ready_date": ready_date, "cost_inr": cost_inr})
+        row = conn.execute("SELECT * FROM repair_jobs WHERE id = ?", (job_id,)).fetchone()
+        return {**dict(row), "replayed": False}
