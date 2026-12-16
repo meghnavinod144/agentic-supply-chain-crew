@@ -8,7 +8,7 @@ from langchain_core.tools import tool
 
 from scm import planning
 
-from .scm_access import material_exists, read_only_connection
+from .scm_access import material_exists, read_only_connection, unknown_material
 
 
 @tool
@@ -28,7 +28,7 @@ def estimate_production_impact(
     2026-11-13). Call it once for each arrival date you want to compare."""
     with closing(read_only_connection()) as conn:
         if not material_exists(conn, material_id):
-            return {"error": f"Unknown material: {material_id}"}
+            return unknown_material(conn, material_id)
         try:
             date.fromisoformat(material_available_date)
         except ValueError:

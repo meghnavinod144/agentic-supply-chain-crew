@@ -156,6 +156,11 @@ def test_bad_tool_input_returns_a_clear_error(factory, tool, args):
     assert "error" in tool.invoke(args)
 
 
+def test_an_everyday_material_name_leads_the_agent_to_the_right_id(factory):
+    answer = inventory_tools.check_stock_across_warehouses.invoke({"material_id": "steel"})
+    assert answer["materials"]["M-STEEL"] == "Steel sheet"
+
+
 def test_the_agent_has_no_tool_that_can_move_stock():
     names = {tool.name for tool in inventory_tools.INVENTORY_TOOLS}
     assert names == {

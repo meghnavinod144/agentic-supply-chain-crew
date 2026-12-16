@@ -19,10 +19,9 @@ export default function Home({ me, overview, audit, crew, go }) {
 
   if (!overview) return <p className="muted">Loading the factory…</p>
   const firstName = (me.name || '').split(' ')[0]
-  const open = overview.disruptions.filter((d) => d.status !== 'RESOLVED')
   const tiles = [
     { label: 'Late supplier orders', value: overview.late_orders.length, page: 'factory' },
-    { label: 'Open problems', value: open.length, page: 'operations' },
+    { label: 'Open problems', value: problems.length, page: 'operations' },
     { label: 'Machines down', value: overview.machines_down.length, page: 'factory' },
     { label: 'Delayed shipments', value: overview.shipments.filter((s) => s.status === 'DELAYED').length, page: 'factory' },
     { label: 'Quality alerts', value: overview.quality.filter((q) => q.above_limit).length, page: 'factory' },

@@ -10,7 +10,7 @@ from langchain_core.tools import tool
 
 from scm import queries
 
-from .scm_access import current_date, material_exists, read_only_connection
+from .scm_access import current_date, material_exists, read_only_connection, unknown_material
 
 
 @tool
@@ -19,7 +19,7 @@ def check_stock_across_warehouses(material_id: str) -> dict:
     counted. Call this first when asked where a material is."""
     with closing(read_only_connection()) as conn:
         if not material_exists(conn, material_id):
-            return {"error": f"Unknown material: {material_id}"}
+            return unknown_material(conn, material_id)
         return {
             "material_id": material_id,
             "warehouses": queries.stock_by_warehouse(conn, material_id, current_date()),
@@ -36,7 +36,7 @@ def compare_transfer_options(
     figures; never work them out yourself."""
     with closing(read_only_connection()) as conn:
         if not material_exists(conn, material_id):
-            return {"error": f"Unknown material: {material_id}"}
+            return unknown_material(conn, material_id)
         try:
             options = queries.compare_transfers(
                 conn, material_id, qty, to_warehouse_id, need_by, current_date()

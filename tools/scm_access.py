@@ -22,3 +22,10 @@ def read_only_connection() -> sqlite3.Connection:
 def material_exists(conn: sqlite3.Connection, material_id: str) -> bool:
     row = conn.execute("SELECT 1 FROM materials WHERE id = ?", (material_id,)).fetchone()
     return row is not None
+
+
+def unknown_material(conn: sqlite3.Connection, material_id: str) -> dict:
+    """People say "steel", not "M-STEEL", so the error tells the agent which ids it can use."""
+    known = {row[0]: row[1] for row in conn.execute("SELECT id, name FROM materials ORDER BY id")}
+    return {"error": f"Unknown material: {material_id}. Try again with one of these ids.",
+            "materials": known}

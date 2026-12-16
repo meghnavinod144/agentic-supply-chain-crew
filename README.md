@@ -8,6 +8,14 @@ and checks that it worked.**
 
 All factory names and figures are made up. This is a portfolio project, not a production system.
 
+## See it work
+
+![The full demo: the crew investigates late steel, then waits for a decision](docs/crew-demo.gif)
+
+This is the full demo, and it plays by itself. You can also **[download it in full HD](https://github.com/meghnavinod144/agentic-supply-chain-crew/raw/main/docs/crew-demo.mp4)**
+(1 minute, with captions, no sound). It's the real app with real AI
+answers. The factory is made up, and the waiting time is shortened.
+
 ## What it does
 
 A supplier is going to deliver steel 5 days late. The plant is 60 sheets short, and a
@@ -97,8 +105,7 @@ SQLite (database and saved runs), FastAPI (web server), React and Vite (screen),
 
 ## Known limits
 
-- No login yet, so the screen only accepts connections from the same computer.
-- Only supplier delays are acted on. Machine breakdowns, quality problems and damaged
+- The crew acts on supplier delays and machine breakdowns. Quality problems and damaged
   shipments are reported but not acted on.
 - Simplified timing: stock moves instantly, and production starts only when all the
   material is there.

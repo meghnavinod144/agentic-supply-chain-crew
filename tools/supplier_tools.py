@@ -11,7 +11,7 @@ from langchain_core.tools import tool
 
 from scm import queries
 
-from .scm_access import current_date, material_exists, read_only_connection
+from .scm_access import current_date, material_exists, read_only_connection, unknown_material
 
 
 @tool
@@ -29,7 +29,7 @@ def check_material_shortage(material_id: str, warehouse_id: str) -> dict:
     warehouse holds. Use the material_id and warehouse_id from the delayed order."""
     with closing(read_only_connection()) as conn:
         if not material_exists(conn, material_id):
-            return {"error": f"Unknown material: {material_id}"}
+            return unknown_material(conn, material_id)
         return queries.material_shortage(conn, material_id, warehouse_id, current_date())
 
 
@@ -39,7 +39,7 @@ def find_affected_orders(material_id: str) -> dict:
     with their dates. Use production start_date and due_date to decide when material is needed."""
     with closing(read_only_connection()) as conn:
         if not material_exists(conn, material_id):
-            return {"error": f"Unknown material: {material_id}"}
+            return unknown_material(conn, material_id)
         production = queries.affected_production_orders(conn, material_id)
         for order in production:
             row = conn.execute(
@@ -59,7 +59,7 @@ def compare_supplier_options(material_id: str, qty: int, need_by: str) -> dict:
     sorted best first. Always use these calculated figures; never work them out yourself."""
     with closing(read_only_connection()) as conn:
         if not material_exists(conn, material_id):
-            return {"error": f"Unknown material: {material_id}"}
+            return unknown_material(conn, material_id)
         try:
             options = queries.compare_suppliers(conn, material_id, qty, need_by, current_date())
         except ValueError as exc:

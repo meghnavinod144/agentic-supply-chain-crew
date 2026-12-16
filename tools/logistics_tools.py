@@ -8,7 +8,7 @@ from langchain_core.tools import tool
 
 from scm import planning, queries
 
-from .scm_access import current_date, material_exists, read_only_connection
+from .scm_access import current_date, material_exists, read_only_connection, unknown_material
 
 
 @tool
@@ -25,7 +25,7 @@ def find_customer_orders_at_risk(material_id: str) -> dict:
     """List open customer orders whose production needs this material."""
     with closing(read_only_connection()) as conn:
         if not material_exists(conn, material_id):
-            return {"error": f"Unknown material: {material_id}"}
+            return unknown_material(conn, material_id)
         return {"customer_orders": queries.affected_sales_orders(conn, material_id)}
 
 
@@ -38,7 +38,7 @@ def estimate_customer_delivery(
     Call it once for each arrival date you want to compare."""
     with closing(read_only_connection()) as conn:
         if not material_exists(conn, material_id):
-            return {"error": f"Unknown material: {material_id}"}
+            return unknown_material(conn, material_id)
         try:
             date.fromisoformat(material_available_date)
         except ValueError:

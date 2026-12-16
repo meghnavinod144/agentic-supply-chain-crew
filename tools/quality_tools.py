@@ -7,7 +7,7 @@ from langchain_core.tools import tool
 
 from scm import planning, queries
 
-from .scm_access import material_exists, read_only_connection
+from .scm_access import material_exists, read_only_connection, unknown_material
 
 
 @tool
@@ -31,7 +31,7 @@ def compare_supplier_quality(material_id: str) -> dict:
     whether switching suppliers could bring a quality risk."""
     with closing(read_only_connection()) as conn:
         if not material_exists(conn, material_id):
-            return {"error": f"Unknown material: {material_id}"}
+            return unknown_material(conn, material_id)
         return {
             "material_id": material_id,
             "low_score_limit": planning.LOW_QUALITY_SCORE,
